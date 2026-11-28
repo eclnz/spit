@@ -70,7 +70,7 @@ Still proposed:
 
 ### D15. Values are calls, lists, records, names, numbers and strings
 
-Draft, agreed in discussion; not yet built.
+Agreed; not yet built. `language-spec.md` is the contract.
 
 - Several constructs are parsed by splitting on spaces and reading the words by position or by their first character: source and output descriptions (`Readings .csv [region, site] @check(rows(5))`, `Bundle / from x`), ports (`many Readings @min(2)`), call selectors (`reading @vary(day) @where(site=dune)`), the recipe's sentences (`root data`, `tools from f`, `exclude [region, site] where reading count<2`), the entity format (`{@key}={@value} separated "_"`), `use stats: file [a, b]` and `.spitenv` probes. The extension is read from the first `.` after a path rule's last placeholder. Each needs its own reader and its own errors, such as "write `Type .ext / [dims] @gates` in that order"; the extension rule broke `{id}_acq-1.5T.mat`, and a recipe comment carries data, the reason of a removal.
 - **Fix:** a token is a name, a number, a string or punctuation, and whitespace between tokens means nothing. A value is one of:
@@ -87,156 +87,21 @@ Draft, agreed in discussion; not yet built.
 - A step with several outputs gives each output a child block named by the output, which holds that output's settings.
 - Sources are declared at the top of a file, never in a stage: a stage holds steps and defaults. A group of sidecars gives each source a `path:` child that refers to the source it sits beside (D13).
 
-Each construct, before and after:
+The constructs are specified in `language-spec.md`, which owns the syntax; this section records why.
 
-- **Sources.** `file(Type, ...)` and `folder(Type, ...)` take `ext`, `dims`, `under` (`"pipeline"` for a file beside the pipeline, replacing `here`), `check`, `screen` and `review`. A source's path rule and gates may be its children.
+Settled in discussion, and written into `language-spec.md`:
 
-  ```text
-  source reading: Readings .csv [region, site, day] @check(rows(5))
-  path reading: {region}/{site}/{day}.csv
-  source trip: Notes / [trip]
-  source tabulate: Script .py here
-
-  source reading: file(Readings, ext: ".csv", dims: [region, site, day], check: [rows(5)])
-      path: "{region}/{site}/{day}"
-  source trip: folder(Notes, dims: [trip])
-  source tabulate: file(Script, ext: ".py", under: "pipeline")
-  ```
-
-- **Ports and outputs.** A type alone, or a call: `many(Type, min: n)` for a collection, `file`, `folder(Type, seed: port)` for a folder seeded from an input, and `view(Type)` for a directory view.
-
-  ```text
-  operation clean(days: many Readings @min(2), offset: Offset) -> Readings .csv @review(looked_at)
-  operation order(board: Table) -> (sorted: Table .tsv, counts: Table .txt @check(!stats.nonempty))
-  operation catalogue(bundle: Bundle) -> Catalogue / from bundle
-  operation pack(mean: Text, card: Text) -> Pack / view
-
-  operation clean: (
-      days: many(Readings, min: 2),
-      offset: Offset,
-  ) -> file(Readings, ext: ".csv", review: [looked_at])
-  operation order: (board: Table) -> (
-      sorted: file(Table, ext: ".tsv"),
-      counts: file(Table, ext: ".txt", check: [!stats.nonempty]),
-  )
-  operation catalogue: (bundle: folder(Bundle)) -> folder(Catalogue, seed: bundle)
-  operation pack: (mean: Text, card: Text) -> view(Pack)
-  ```
-
-- **Types.** Type arguments are a call's arguments, so `<>` goes.
-
-  ```text
-  type Readings<$Kind>
-  source reading: Readings<Raw> .csv [region, site, day]
-
-  type: Readings($Kind)
-  source reading: file(Readings(Raw), ext: ".csv", dims: [region, site, day])
-  ```
-
-- **Call selectors.** A selection narrows a product or source; a call only makes a product or applies a type, so `clean(...)` and `reading[...]` read differently. `vary`, `each` and `same` take lists; `where` takes a record; `first` and `last` take a dimension.
-
-  ```text
-  cleaned = clean(reading @vary(day), calibration)
-  forecast = predict(reading, model @each(scenario), parameters)
-  calibrated = apply(signal, calibration @where(revision=2) @same(site))
-
-  product cleaned: clean(reading[vary: [day]], calibration)
-  product forecast: predict(reading, model[each: [scenario]], parameters)
-  product calibrated: apply(signal, calibration[where: {revision: 2}, same: [site]])
-  ```
-
-- **Extensions.** An extension is a string with its dot, `".csv"` or `".nii.gz"`, the exact text appended to a path. A path rule never holds the extension: the declared or default extension is appended to the rule's text, so a `.` in a rule is ordinary text, and `+.ext` and the first-dot rule go.
-
-  ```text
-  path indexed: {cleaned$dir}/{cleaned$stem}.csv.idx
-
-  product indexed: index(cleaned)
-      path: "{cleaned$dir}/{cleaned$stem}.csv"
-  ```
-
-  `index` declares `file(Index, ext: ".idx")`, which makes `site=dune.csv.idx`.
-
-- **Imports, resources, tools and gates.**
-
-  ```text
-  use stats: ../shared/stats.spit [nonempty, average, what_if]
-  resources table: cores=1, memory=64M
-  uses write: python, !awk
-  default check: stats.nonempty
-
-  use stats: "../shared/stats.spit"
-      names: [nonempty, average, what_if]
-  operation table: (script: Script, means: many(Mean)) -> file(Table, ext: ".tsv")
-      cores: 1
-      memory: "64M"
-  operation write: (board: Table) -> (report: Text, summary: Text)
-      uses: [python, !awk]
-  default check: [stats.nonempty]
-  ```
-
-- **Entity spelling.** Labels move into the format.
-
-  ```text
-  default entities: {@key}={@value} separated "_"
-  entities site: place
-
-  default entities: format("{@key}={@value}", separator: "_", labels: {site: place})
-  ```
-
-- **Recipes.** Every line is `keyword: value`. An artifact is named by a selection with its dimensions, a group by `group(...)` or `groups(...)`, conditions are calls compared with `==`, `!=`, `<`, `<=`, `>` or `>=`, and a reason is a child.
-
-  ```text
-  pipeline v4_survey.spit
-  root ../survey
-  tools from ../shared/network.spitenv
-  exclude reading[region=valley,site=sedge,day=2025-01-17]    # the sensor lay in grass cuttings
-  exclude [region=highland]
-  exclude:
-      [region, site] where reading count<2
-      [region, site] where reading has day=2025-01-21
-  prefer path */*/calibration.txt    # dune was recalibrated in 2025
-  require [region] where contexts[region,site] count>=2
-  review looked_at from ../survey/qc/looked_at.csv
-
-  pipeline: "v4_survey.spit"
-  root: "../survey"
-  tools: "../shared/network.spitenv"
-  exclude: reading[region: valley, site: sedge, day: "2025-01-17"]
-      reason: "the sensor lay in grass cuttings"
-  exclude: group(region: highland)
-  exclude: groups([region, site], when: count(reading) < 2)
-  exclude: groups([region, site], when: has(reading, day: "2025-01-21"))
-  prefer: path("*/*/calibration.txt")
-      reason: "dune was recalibrated in 2025"
-  require: groups([region], when: count(contexts[region, site]) >= 2)
-  review looked_at: "../survey/qc/looked_at.csv"
-  ```
-
-- **Tool environments.**
-
-  ```text
-  awk: system-awk
-  python: probe python3 --version
-
-  awk: identity("system-awk")
-  python: probe(["python3", "--version"])
-  ```
-
-Settled in discussion:
-
-1. Calls make or apply and selections narrow, so `reading[vary: [day]]` selects and `clean(reading)` makes: a reader no longer needs to know what a name is to read the form. This keeps the spelling identities already have.
-2. A step's outputs each take a child block by name:
-
-   ```text
-   product site_mean, site_spread: summarise(thinned)
-       site_mean:
-           path: "means/{region}/{site}"
-       site_spread:
-           path: "spreads/{region}/{site}"
-   ```
-
-3. Sources stay at the top level. The sources-in-stages form built for D13 is removed when D15 is built, and the sidecar stage in `tests/companion_tests.ml` becomes a `path:` child on each sidecar.
-4. Extensions are strings with their dot.
+1. Built-ins are uppercase (`FILE`, `MANY`, `COUNT`, `GROUPS`, `ENTITY_FORMAT`, `PROBE`), so a built-in never collides with a user's lowercase operation or product. A built-in takes at most one positional argument, its subject.
+2. Selections narrow and calls make: `reading[vary: [day]]` selects and `clean(reading)` makes, so a reader need not know what a name is to read the form.
+3. Every port states `FILE`, `FOLDER` or `VIEW`, with its extension for a file input, and an input's extension must match what it reads.
+4. Dimension values are always quoted text or numbers; a name is always a reference.
+5. Entity spelling is `ENTITY_FORMAT(assignment:, separator:, labels:)`, without a template; affixes around keys and values go.
+6. Every path rule, default or specific, is a quoted template with `[...]` optional groups; `PATH()` and its component functions go.
+7. `cores:` and `memory:` are an operation's children; a `resources:` record goes.
+8. A step with several outputs gives per-output settings under an `outputs:` child; a setting directly under the step applies to every output.
+9. Sources and operations are declared at file level; a stage holds products, nested stages and defaults.
+10. Extensions are strings with their dot.
+11. A probe is `PROBE(["program", "argument", ...])`, run without a shell, so its arguments' boundaries are explicit; `IDENTITY("...")` names a fixed identity.
 
 ### D6. Gate kinds are too alike
 

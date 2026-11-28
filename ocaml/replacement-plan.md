@@ -82,3 +82,14 @@ the DAG lists what was removed. Screens are planned as each job's
 runner example tests pass. v4_survey plans the same 16 jobs over the same
 sources as the Rust compiler; its `removed` list keeps the reason of a
 conditional exclusion's comment, which the Rust compiler dropped.
+
+## Order after D15
+
+D14 and D15 rewrite the syntax of every pipeline, recipe and tool environment, so work written in the current syntax is rework. The order is:
+
+- [x] Freeze the syntax: `language-spec.md` is the contract, reconciled with D15.
+- [ ] Build the parser in `parser-plan.md`, starting from the paused implementation in `git stash list` ("Paused D14/D15 implementation"): a lexer, an expression reader, the indentation reader shared by every file kind, the schema pass, and lowering into the existing AST and settings, so check, binding and the DAG writer are unchanged.
+- [ ] Convert the mocks, `examples/runnable`, the plan tests and their generators, `compiler.py`, `cli.py` and the pipelines in the runner's tests in one change, and remove every replaced form. The runner's `test_reviews` pipelines also need a join of dimension values.
+- [ ] Re-baseline: all runner example tests pass, and each remaining runner failure is a syntax leftover or a listed gap.
+- [ ] Resume the test port in `test-plan.md` in the new syntax.
+- [ ] Then the merge blockers: compiler parity (#422), the editor replacement (#423), the version bump and the conflict with `dev`.

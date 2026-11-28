@@ -1,0 +1,144 @@
+# Prototype language specification
+
+This specifies the OCaml compiler's source language: the contract the parser, the schema pass and every example follow. `language-plan.md` (D13 to D15) records why. Built-ins use uppercase names, data types start with a capital letter, and user operations, artifacts, tools, dimensions and gates use lowercase names, so a built-in never collides with a user's name. Built-ins and their parameters are documented below; user operations declare their own parameters. Each construct has one spelling: a form this replaces is removed, not kept beside it.
+
+## Source structure
+
+Every entry has the form `keyword [name]: [value]`. Indented entries are children. A declaration may have both a value and children. Four spaces is the canonical indentation. Tabs in structural indentation are errors. Blank lines and comments do not change nesting. `#` starts a comment outside a string, except inside shell bodies.
+
+A value continues across physical lines only inside `()`, `[]` or `{}`. Closing delimiters must match. A multiline operation signature keeps `) ->` together. A child starts after the complete header, at a greater indentation. Nesting is limited to 128 levels; malformed input gives a located diagnostic rather than an exception. Later declarations remain available after a malformed declaration.
+
+Names contain ASCII letters, digits and `_`, beginning with a letter or `_`. References can be qualified as `stats.average`. `$Kind` denotes a type variable. `!name` removes an inherited gate or tool and is valid only in those lists. `true` and `false` are Boolean literals. Literal text is double-quoted; strings use JSON escapes, including Unicode escapes and surrogate pairs. Numbers have JSON's decimal syntax; their token spelling is preserved when used as dimension values. Leading zeros in text require strings, as in `run: "01"`. Record keys and declaration names are names, not implicit literal values.
+
+## Expressions
+
+```text
+expression = comparison
+comparison = sum [ ("==" | "!=" | "<" | "<=" | ">" | ">=") sum ]
+sum        = product { ("+" | "-") product }
+product    = unary { ("*" | "/") unary }
+unary      = ["+" | "-"] unary | primary
+primary    = literal | reference | "$" name | "!" reference
+           | reference "(" [arguments] ")"
+           | "[" [expression {"," expression} [","]] "]"
+           | "{" [name ":" expression {"," name ":" expression} [","]] "}"
+           | "(" expression ")"
+arguments  = argument {"," argument} [","]
+argument   = expression | name ":" expression
+```
+
+A built-in takes at most one positional argument, its subject, and names every other argument; a user operation's arguments are positional in its signature's order. Binding a parameter twice, even once positionally and once by name, is an error. Unknown arguments, duplicate record keys and repeated singleton children are errors. Arguments retain source order and locations until schema binding. Comparisons do not chain. Arithmetic is left-associative; unary signs bind most tightly. Validation requires numeric results for `calculate` and conditions for `when`. Numeric built-ins are `ROUND(value, digits)`, `MIN(left, right)`, `MAX(left, right)`, `ABS(value)`, `SQRT(value)`, `EXP(value)` and `LOG(value)`.
+
+The syntax reader builds names, literals, calls, lists, records, unary expressions and binary expressions without consulting declarations. Schema validation checks argument roles. Reference resolution and artifact matching occur later. Unknown references never become text.
+
+## Artifact descriptions
+
+- `FILE(type, ext: ".csv", dims: [...], under: "pipeline", check: [...], screen: [...], review: [...])` describes a file. The data type may be omitted in standard mode, as `FILE(ext: ".csv")`. Extensions are strings including their leading dot, including compound extensions such as `".nii.gz"`. The empty string explicitly describes an extensionless file.
+- `FOLDER(type, dims: [...], seed: input, check: [...], screen: [...], review: [...])` describes a directory. `seed` is permitted only on outputs and copies the named input directory before execution. A source cannot use it.
+- `VIEW(type)` describes an output directory assembled from other outputs. It can also describe a directory-view input requirement, but cannot declare a source.
+- `MANY(description, min: number)` describes an input collection. `min` is an optional positive integer. Collections do not nest.
+
+Every artifact port explicitly declares `FILE`, `FOLDER` or `VIEW`. Input collections wrap that description with `MANY`. Sources and file input ports state their extension explicitly. Outputs may omit it and inherit the call site's `default ext`; an explicit extension wins. An input's representation and extension must match, as well as its data type.
+
+User type applications use calls: `Readings(Raw)` and `Readings($Kind)`. A type declaration is `type: Readings($Kind)`; an unparameterized declaration is `type: Mean`.
+
+## Declarations
+
+```text
+source reading: FILE(Readings, ext: ".csv", dims: [region, site, day])
+    path: "{region}/{site}/{day}"
+
+operation average: (
+    items: MANY(FILE(Mean, ext: ".txt"), min: 2),
+) -> FILE(Mean)
+    command: awk '{ s += $1; n += 1 } END { print s / n }' {items} > {@output}
+
+product climate: average(day_means[vary: [day]])
+    path: "climates/{region}/{site}"
+```
+
+- File entries: `types: "standard"` or `"strict"`, `type:`, `use [alias]: "file.spit"`, `root: "path"`, `output: "path"`, `dimensions: [...]`, `tool: name`, gate and operation declarations, sources, products, stages and defaults. Imports may have a `names: [...]` child.
+- Operations are declared at file level. Their value is a signature, `(port: description, ...) -> description`, or named outputs `(port: description, ...) -> (name: description, ...)`. Each operation has exactly one implementation child: `command`, `calculate` or `steps`; a `VIEW` operation has none. Other children are `verify`, `cores`, `memory`, `uses` and `anchored`. `verify` is shell text; `cores` is a positive whole number; `memory` is a string such as `"64M"`; `anchored` takes a Boolean.
+- `steps:` contains product declarations for a composite operation. Every composite output is named. Nested operation calls are prohibited; each operation step declares its own products.
+- `product a, b: split(input)` binds outputs in signature order. Children are `path`, `type`, `dims`, `check`, `screen`, `review`, and `outputs`. A setting directly under the step applies to every output. An `outputs:` block names the bound products, each with the same artifact-setting children except `outputs`, and an output's own setting takes precedence over the step's. A name under `outputs:` that the step does not bind, or a child that is not a setting, is an error.
+
+  ```text
+  product written, written_summary: write(board)
+      review: [looked_at]
+      outputs:
+          written_summary:
+              path: "{written$dir}/{written$stem}_summary"
+  ```
+
+- Sources have `path`, `check`, `screen` and `review` children. A setting cannot be supplied both in the descriptor and as a child.
+- `stage name:` contains products, nested stages and defaults. Sources and operations are declared at file level. Repeating a stage at the same level continues it. Stages group work; dependencies determine execution order.
+- `check name: (parameter, ...)` and `screen name: (parameter, ...)` have a `command:` child. An unparameterized gate omits the value. `review: name` declares a review with no command or parameters. Gate attachments are lists of names or parameterized gate calls.
+- Declaration blocks such as `source:` and `product:` may contain entries with the keyword omitted: their child keys are declaration names. An `operation:` block contains operation declarations at file level. A `default:` block contains default settings.
+
+## Selection
+
+A selection narrows a source or product: `name[key: value, ...]`. A call makes a product or applies a type, so `clean(...)` and `reading[...]` read differently. Keys:
+
+- `vary: [dimension, ...]` gathers over dimensions and removes them from the output's dimensions.
+- `each: [dimension, ...]` broadcasts over dimensions.
+- `same: [dimension, ...]` matches on only those dimensions.
+- `where: {dimension: "value", ...}` filters by dimension values. Numbers may be supplied as numeric values; text is quoted.
+- `first: dimension` and `last: dimension` select an endpoint.
+
+```text
+product cleaned: clean(reading[vary: [day]], calibration)
+product calibrated: apply(signal, calibration[where: {revision: 2}, same: [site]])
+```
+
+The keys of one selection describe one selection, not a sequence: filtering precedes collection and matching whatever their order. A repeated key or conflicting matching modes are errors. A composite's caller and body may each select from one input; their keys combine, and a key both give is an error.
+
+## Defaults and paths
+
+```text
+default entities: ENTITY_FORMAT(assignment: "=", separator: "_", labels: {site: "place"})
+default path: "{@stage}/{@product}[/{@entities}]"
+default ext: ".txt"
+default check: [stats.nonempty]
+default uses: [awk]
+```
+
+- Scalar defaults use the nearest scope. Check, screen, review and tool lists accumulate from outer scopes inward; `!name` removes an inherited member. Lists are required even for one item. Each scope sets a default once.
+- Input requirements, explicit output extensions and tool dependencies belong to the operation definition. Imported operations retain them. Importing a library does not import its defaults into the caller's scope.
+- Generated products take paths, entity formatting, omitted output extensions and default output gates from their call site. Explicit settings take precedence. Operation defaults include `verify`, `calculate`, `cores`, `memory`, `uses` and `anchored`; artifact defaults include `path`, `ext`, `check`, `screen` and `review`; entity defaults use `entities`.
+- `ENTITY_FORMAT(assignment: string, separator: string, labels: record)` describes entity spelling without a template. `labels` is optional. Dimensions retain their declared order. Assignment and separator strings are nonempty and contain no path separators. Replacement labels are strings; duplicate effective labels are errors.
+- A path rule, default or specific, is a quoted template: dimension placeholders, artifact properties such as `{location$dir}` and `{location$stem}`, contextual placeholders `{@stage}`, `{@product}` and `{@entities}`, and `[...]` optional groups, kept only where every placeholder in them has a value. `{@stage}` is empty outside a stage and `{@entities}` empty without dimensions, so they sit in optional groups when they may be empty. The declared extension is appended; dots in the path text are ordinary text. Input-discovery globs in recipes are full filenames and include their extensions.
+- Paths derived from sources refer only to sources. A source without declared dimensions can inherit them from its referenced source. A group of sidecars gives each its own rule: `path: "{raw_dwi$dir}/{raw_dwi$stem}"`, completed by its declared extension. Generated outputs remain under the output root. Entity spelling has no automatic escaping or renaming. Distinct generated artifacts resolving to the same path cause a planning error identifying both artifacts and the path.
+
+## Shell bodies
+
+`command:` and `verify:` consume the rest of their line or an indented block as opaque shell text. Block indentation delimits the body. Removing its common enclosing indentation gives the shell payload; relative indentation and line breaks are preserved. Comments, quotes and brackets in it belong to the shell and cannot continue a SPIT value. Existing SPIT command placeholders retain their expansion contract, including `{@output}`, `{input}` and `{@scalar(offset)}`.
+
+The syntax reader does not validate shell syntax. Command expansion and the executor may impose additional requirements; those are compiler diagnostics, not expression-parse errors.
+
+## Recipes and tool environments
+
+Recipes use the same entries, expressions and source locations:
+
+```text
+pipeline: "v4_survey.spit"
+root: "../survey"
+tools: "network.spitenv"
+inputs:
+    reading: "{region}/{site}/{day:date}.csv"
+exclude: reading[where: {region: "valley", site: "sedge", day: "2025-01-17"}]
+    reason: "the sensor lay in grass cuttings"
+exclude: GROUP({region: "highland"})
+exclude: GROUPS([region, site], when: COUNT(reading) < 2)
+require: GROUPS([region, site], when: COUNT(reading) >= 2)
+prefer: "*/*/calibration.txt"
+    reason: "dune was recalibrated in 2025"
+review looked_at: "../survey/qc/looked_at.csv"
+```
+
+Recipe fields are `pipeline`, `root`, `output`, `tools`, `inputs`, repeated `exclude`, `require`, `prefer`, and named `review`. Input keys are source names, `contexts` or `default`. Reasons are quoted `reason:` children, never comments. `GROUP(record)` selects a group; `GROUPS(dimensions, when: condition)` selects groups satisfying a condition. `COUNT(artifact)` and `COUNT(CONTEXTS(dimensions))` return counts. `HAS(artifact, {dimension: "value"})` and `MISSING(artifact, {dimension: "value"})` test for a dimension value. An `exclude` of a selection removes the artifacts it names, and one that names none is an error. A `prefer` value is a glob string, `*` matching within one name, that keeps the one path of an identity it matches; it is not expanded during parsing.
+
+Tool environments contain `tools:` with user-named entries, each `IDENTITY("stable identity")` or `PROBE(["program", "argument", ...])`. Probe arguments are strings and are executed without a shell. Duplicate tool names are errors.
+
+## Canonical layout
+
+The formatter has one style: four spaces and a 100-character target width. Calls, lists, records and signature groups stay on one line when they fit; otherwise they use one item per line, trailing commas and a closing delimiter on its own line. Signature `) ->` remains together. Nested groups follow the same rule. Indivisible tokens may exceed the target width. Declaration and argument order are preserved. A formatter may change a shell block's enclosing indentation but preserves its extracted payload exactly. Formatting is idempotent and does not change meaning.
