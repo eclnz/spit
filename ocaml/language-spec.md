@@ -51,13 +51,14 @@ source reading: FILE(Readings, ext: ".csv", dims: [region, site, day])
 operation average: (
     items: MANY(FILE(Mean, ext: ".txt"), min: 2),
 ) -> FILE(Mean)
-    command: awk '{ s += $1; n += 1 } END { print s / n }' {items} > {@output}
+    command: awk '{ s += $1; n += 1 } END { print s / n }' {items} > {output}
 
 product climate: average(day_means[vary: [day]])
     path: "climates/{region}/{site}"
 ```
 
-- File entries: `types: "standard"` or `"strict"`, `type:`, `use [alias]: "file.spit"`, `root: "path"`, `output: "path"`, `dimensions: [...]`, `tool: name`, gate and operation declarations, sources, products, stages and defaults. Imports may have a `names: [...]` child.
+- File entries: `types: "standard"` or `"strict"`, `type:`, `use [alias]: "file.spit"`, `root: "path"`, `output: "path"`, `dimensions: [...]`, `tool: name`, gate and operation declarations, sources, products, stages and defaults.
+- `use stats: "../shared/stats.spit"` imports a library under the alias, the file's name without its extension when none is given. A `names: [...]` child imports only those definitions. Imported definitions are referenced through the alias, `stats.average` and `stats.nonempty`; a library's operations, types, gates and sources come in, its products and defaults do not. An imported operation keeps its own extensions, tools, resources and `HERE()`.
 - Operations are declared at file level. Their value is a signature, `(port: description, ...) -> description`, or named outputs `(port: description, ...) -> (name: description, ...)`. Each operation has exactly one implementation child: `command`, `calculate` or `steps`; a `VIEW` operation has none. Other children are `verify`, `cores`, `memory`, `uses` and `anchored`. `verify` is shell text; `cores` is a positive whole number; `memory` is a string such as `"64M"`; `anchored` takes a Boolean.
 - `steps:` contains product declarations for a composite operation. Every composite output is named. Nested operation calls are prohibited; each operation step declares its own products.
 - `product a, b: split(input)` binds outputs in signature order. Children are `path`, `type`, `dims`, `check`, `screen`, `review`, and `outputs`. A setting directly under the step applies to every output. An `outputs:` block names the bound products, each with the same artifact-setting children except `outputs`, and an output's own setting takes precedence over the step's. A name under `outputs:` that the step does not bind, or a child that is not a setting, is an error.
@@ -67,7 +68,7 @@ product climate: average(day_means[vary: [day]])
       review: [looked_at]
       outputs:
           written_summary:
-              path: "{written$dir}/{written$stem}_summary"
+              path: "{DIR(written)}/{STEM(written)}_summary"
   ```
 
 - A source's only child is `path`. Its gates are in its descriptor, as a port's and an output's are: gates go in a descriptor wherever there is one, and a product, whose value is a call, takes them as children.
@@ -96,7 +97,7 @@ The keys of one selection describe one selection, not a sequence: filtering prec
 
 ```text
 default entities: ENTITY_FORMAT(assignment: "=", separator: "_", labels: {site: "place"})
-default path: "[{@stage}/]{@product}[/{@entities}]"
+default path: "[{STAGE()}/]{PRODUCT()}[/{ENTITIES()}]"
 default ext: ".txt"
 default check: [stats.nonempty]
 default uses: [awk]
@@ -106,12 +107,40 @@ default uses: [awk]
 - Input requirements, explicit output extensions and tool dependencies belong to the operation definition. Imported operations retain them. Importing a library does not import its defaults into the caller's scope.
 - Generated products take paths, entity formatting, omitted output extensions and default output gates from their call site. Explicit settings take precedence. Operation defaults are `cores`, `memory`, `uses` and `anchored`; an implementation (`command`, `calculate` or `steps`) and `verify` belong to their operation and have no default; artifact defaults include `path`, `ext`, `check`, `screen` and `review`; entity defaults use `entities`.
 - `ENTITY_FORMAT(assignment: string, separator: string, labels: record)` describes entity spelling without a template. `labels` is optional. Dimensions retain their declared order. Assignment and separator strings are nonempty and contain no path separators. Replacement labels are strings; duplicate effective labels are errors.
-- A path rule, default or specific, is a quoted template: dimension placeholders, artifact properties such as `{location$dir}` and `{location$stem}`, contextual placeholders `{@stage}`, `{@product}` and `{@entities}`, and `[...]` optional groups, kept only where every placeholder in them has a value. An optional group holds at least one placeholder and may contain `/`, adding or dropping a level; optional groups do not nest, so each has one meaning, and a nested group is an error. `{@stage}` has no value outside a stage and `{@entities}` none without dimensions, so a rule that covers such a product puts them in an optional group: `{@stage}` outside one, for a product made outside every stage, is an error that says to write `[{@stage}/]`. The declared extension is appended; dots in the path text are ordinary text. This holds for every path rule, in a pipeline or in a recipe's `inputs:`; a `prefer` glob matches whole file names, extensions included.
-- Paths derived from sources refer only to sources. A source without declared dimensions can inherit them from its referenced source. A group of sidecars gives each its own rule: `path: "{raw_dwi$dir}/{raw_dwi$stem}"`, completed by its declared extension. Generated outputs remain under the output root. Entity spelling has no automatic escaping or renaming. Distinct generated artifacts resolving to the same path cause a planning error identifying both artifacts and the path.
+- A path rule, default or specific, is a quoted template (see [Templates](#templates)): dimensions, another artifact's `{DIR(location)}` and `{STEM(location)}`, the contexts `{STAGE()}`, `{PRODUCT()}` and `{ENTITIES()}`, and `[...]` optional groups, kept only where every placeholder in them has a value. An optional group holds at least one placeholder and may contain `/`, adding or dropping a level; optional groups do not nest, so each has one meaning, and a nested group is an error. `{STAGE()}` has no value outside a stage and `{ENTITIES()}` none without dimensions, so a rule that covers such a product puts them in an optional group: `{STAGE()}` outside one, for a product made outside every stage, is an error that says to write `[{STAGE()}/]`. The declared extension is appended; dots in the path text are ordinary text. This holds for every path rule, in a pipeline or in a recipe's `inputs:`; a `prefer` glob matches whole file names, extensions included.
+- Paths derived from sources refer only to sources. A source without declared dimensions can inherit them from its referenced source. A group of sidecars gives each its own rule: `path: "{DIR(raw_dwi)}/{STEM(raw_dwi)}"`, completed by its declared extension. Generated outputs remain under the output root. Entity spelling has no automatic escaping or renaming. Distinct generated artifacts resolving to the same path cause a planning error identifying both artifacts and the path.
+
+## Templates
+
+A path rule and a shell body hold `{...}` placeholders. Inside the braces is a bare name or a built-in call, nothing else:
+
+- A bare name is a value's text form: a port gives its artifact's path, a dimension gives the job's value. A port and a dimension of an operation cannot share a name; the operation reports it and says to rename the port.
+- Anything else read from an artifact is a call with the artifact as its subject.
+
+| Placeholder | Gives |
+| --- | --- |
+| `{series}`, `{output}`, `{train}` | the path of an input, of the unnamed output, of the output named `train` |
+| `{days}` | a `MANY` port: each artifact's path, one argument each, in collection order |
+| `{alert}` | the job's `alert` value |
+| `{VALUE(days, dim: day)}` | each artifact's `day`, one argument each; on a single input, that artifact's value |
+| `{DIR(report)}`, `{STEM(report)}`, `{PREFIX(seg)}` | an output's folder, `.` at the root; its name without its declared extension, a folder's whole name; its path without its naming suffix and extension |
+| `{SCALAR(offset, min: 0, max: 10)}` | the number the input's file holds, read when the job runs, within the optional bounds |
+| `{JOIN(days)}`, `{JOIN(VALUE(days, dim: day), separator: ";")}` | one argument: the paths, or the values, joined by `separator`, `","` by default |
+| `{LIST(days)}` | the path of a file listing a `MANY` port's paths, one to a line |
+| `{CORES()}` | the cores the job was given |
+| `{HERE()}` | the folder of the file that declares the operation, relative to the pipeline's folder |
+
+In a path rule, `{DIR(x)}` and `{STEM(x)}` name another artifact with the same dimensions (D13), and `{STAGE()}`, `{PRODUCT()}` and `{ENTITIES()}` are the product's stage path, name and entity spelling. A `MANY` placeholder fills whole arguments and never sits inside a larger word; `JOIN` gives one argument. A placeholder in single quotes is shell text.
+
+A source's or recipe's path rule may narrow what it reads:
+
+- `{DIGITS(n)}` reads digits, `{YEAR(y)}` a year from 1900 to 2099, and `{DATE(day)}` a real `YYYY-MM-DD` date. A file whose value fails its shape is not matched. A dimension has one shape in a rule, a value of fixed length (`YEAR`, `DATE`) may touch another placeholder, and two values of open length need text between them. Shapes narrow source and recipe rules only.
+- `{SET(cohort, "patient")}` assigns a value the path does not hold, for a rule that reads one group of files.
+- `*` in a recipe's rule or `prefer` glob matches any text within one name.
 
 ## Shell bodies
 
-`command:` and `verify:` consume the rest of their line or an indented block as opaque shell text. Block indentation delimits the body. Removing its common enclosing indentation gives the shell payload; relative indentation and line breaks are preserved. Comments, quotes and brackets in it belong to the shell and cannot continue a SPIT value. Existing SPIT command placeholders retain their expansion contract, including `{@output}`, `{input}` and `{@scalar(offset)}`.
+`command:` and `verify:` consume the rest of their line or an indented block as opaque shell text. Block indentation delimits the body. Removing its common enclosing indentation gives the shell payload; relative indentation and line breaks are preserved. Comments, quotes and brackets in it belong to the shell and cannot continue a SPIT value. Its `{...}` placeholders are [templates](#templates); everything else is the shell's.
 
 The syntax reader does not validate shell syntax. Command expansion and the executor may impose additional requirements; those are compiler diagnostics, not expression-parse errors.
 
@@ -124,7 +153,7 @@ pipeline: "v4_survey.spit"
 root: "../survey"
 tools: "network.spitenv"
 inputs:
-    reading: "{region}/{site}/{day:date}"
+    reading: "{region}/{site}/{DATE(day)}"
 exclude: reading[where: {region: "valley", site: "sedge", day: "2025-01-17"}]
     reason: "the sensor lay in grass cuttings"
 exclude: GROUP({region: "highland"})
@@ -135,7 +164,7 @@ prefer: "*/*/calibration.txt"
 review looked_at: "../survey/qc/looked_at.csv"
 ```
 
-Recipe fields are `pipeline`, `root`, `output`, `tools`, `inputs`, repeated `exclude`, `require`, `prefer`, and named `review`. Input keys are source names, `contexts` or `default`. Reasons are quoted `reason:` children, never comments. `GROUP(record)` selects a group; `GROUPS(dimensions, when: condition)` selects groups satisfying a condition. `COUNT(artifact)` and `COUNT(CONTEXTS(dimensions))` return counts. `HAS(artifact, {dimension: "value"})` and `MISSING(artifact, {dimension: "value"})` test for a dimension value. An `exclude` of a selection removes the artifacts it names, and one that names none is an error. A `prefer` value is a glob string, `*` matching within one name, that keeps the one path of an identity it matches; it is not expanded during parsing.
+Recipe fields are `pipeline`, `root`, `output`, `tools`, `inputs`, repeated `exclude`, `require`, `prefer`, and named `review`. Input keys are source names, `contexts` or `default`. Reasons are quoted `reason:` children, never comments. `GROUP(record)` selects a group; `GROUPS(dimensions, when: condition)` selects groups satisfying a condition. `COUNT(artifact)` and `COUNT(CONTEXTS([dimension, ...]))` return counts. `HAS(artifact, {dimension: "value", ...})` and `MISSING(artifact, {dimension: "value", ...})` test for artifacts with all the given values. `contexts:` under `inputs:` is a folder rule whose matches are groups even when they hold no files; `default:` is the rule for a source with no rule of its own, ahead of the pipeline's default path. A review the pipeline declares and the recipe gives no file has a `null` file in the plan. An `exclude` of a selection removes the artifacts it names, and one that names none is an error. A `prefer` value is a glob string, `*` matching within one name, that keeps the one path of an identity it matches; it is not expanded during parsing.
 
 Tool environments contain `tools:` with user-named entries, each `IDENTITY("stable identity")` or `PROBE(["program", "argument", ...])`. Probe arguments are strings and are executed without a shell. Duplicate tool names are errors.
 
