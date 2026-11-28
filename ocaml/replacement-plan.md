@@ -104,3 +104,9 @@ The collection tests also cover reversed source dimension order, gaps on either 
 Performance regression checks against `fa943195` pass: the 2,000-step pipeline check takes 19.8 ms before and 19.0 ms after; the 1,000-subject dataset's discovery takes 2261.2 / 2297.4 ms, DAG 1383.0 / 1431.0 ms, and check 4.5 / 4.6 ms. The dataset's planned output is unchanged after excluding provenance, as the harness compares it.
 
 The nine usability answer-key runs still reject the archived recipes' earlier syntax. Their failures are identical with `fa943195`; converting these scenarios remains part of #422. Formatting and Messie checks pass.
+
+## Reference example reduction
+
+The user approved keeping substantial reference pipelines and teaching individual concepts inline in the guide. The catalog contains six entry points: the four weather versions, analytics and MRtrix ACT. Overlapping examples, their data and stored inventories are removed. The domain references use D15 and retain their reviewed graph counts. Five runner integration tests use weather and an inline declared-script case; focused runner suites retain the individual failure contracts.
+
+Native and bytecode compiler suites and the full runner suite (639 tests, two skips) pass. The strict documentation build and rewritten guide snippets pass. The retained reference checker validates five complete plans and keeps weather v3's existing missing-call-metadata failure under #422; its graph and commands are checked before that assertion. Untouched guide snippets still need the broader language migration, which this reduction does not certify.

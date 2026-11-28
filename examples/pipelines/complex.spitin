@@ -1,9 +1,0 @@
-pipeline complex.spit
-root complex_data
-inputs:
-    default: {@product}/{@entities}
-
-require [site, device, window] where reading count>=1
-require [site, device] where gain count=1
-require [site, window] where baseline count=1
-require [site] where target count=1

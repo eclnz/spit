@@ -1,2 +1,0 @@
-tools:
-    python: PROBE(["python3", "--version"])

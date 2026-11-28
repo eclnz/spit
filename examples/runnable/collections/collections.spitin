@@ -1,4 +1,0 @@
-pipeline: "collections.spit"
-root: "."
-output: "output"
-tools: "runtime.spitenv"

@@ -457,61 +457,19 @@ default:
 
 ## Imports
 
-`use` brings definitions in from another `.spit` file, so a library can hold operations that many pipelines share. The weather network keeps its figure in `figure.spit`:
+`use` reads definitions from another pipeline. Its path is relative to the importing file. An alias qualifies imported names; a `names:` list selects the definitions to import.
 
 <!-- spit-doc: fragment -->
 
 ```spit
-use figure from figure.spit as fig
-figure = fig::figure(terrain, location @vary(region, site), reading, calibration, cleaned,
-    region_table, day_table, alert_table, anomaly @vary(region, site), league)
+use stats: "../shared/stats.spit"
+    names: [nonempty, average, what_if]
 ```
 
-The path is relative to the importing file. `as fig` gives every imported name the prefix `fig::`, which also resolves a clash between two libraries. Without `from`, everything the file defines is imported, and without `as`, the names come in unqualified. The text-processing example shows the other form, importing a source and an operation by name:
+The [scenario reference](https://github.com/eclnz/spit/blob/dev/examples/runnable/weather/v3_scenarios/v3_scenarios.spit) imports that library and calls `stats.average` and `stats.what_if`. The operation keeps its implementation, tools, resources and the library-relative meaning of `HERE()`. Its output settings come from the call site unless explicitly supplied.
 
-<!-- spit-doc: setup
-default entities: {@key}={@value} separated "_"
-default path: out/{@product}/{@entities}
---- text.spit = examples/imports/text.spit
--->
-
-```spit
-use shard, sort_lines from text.spit as text
-sorted = text::sort_lines(text::shard)
-```
-
-- An imported operation carries its command or body, its resources, its tools, its checks and its reviews, along with the operations its body calls. An imported source carries its path rule, its checks, its reviews and its sidecar companions. A companion cannot be imported alone: import its main source.
-- With `as`, every imported name takes the prefix, checks and reviews included, as in `@check(img::ndim(3))`.
-- The other file's top-level steps stay in that file, so a library adds no jobs to the pipeline that uses it.
-- An unknown name, an import cycle and a name collision are each an error. Use distinct aliases for a collision, and remove the cycle.
-- A recipe names an imported source with its prefix, as `text::shard`.
-
-An error in a library's own text is reported in the library, at its own line, and the `use` line that reads it follows:
-
-<!-- spit-doc: output
-spit check pipeline.spit || true
---- libs/text.spit
-operation sortd(input: Lines) -> Lines
-command sortd: sort {input} {@output}
-operation wrap(x: Lines) -> (summary: Lines):
-    summary = sortd(nope)
---- pipeline.spit
-use libs/text.spit as text
-source raw : Lines [id]
--->
-
-```text
-error: libs/text.spit: line 4, column 15: the body of `wrap` reads `nope`, which is neither one of its inputs nor made by an earlier step of it
-  --> pipeline.spit: line 1, column 1: imported here
-```
-
-A message names a library by its path from the pipeline's folder, wherever the checkout is.
+- A library contributes operations, types, gates and sources, but its products and defaults do not create work in its caller.
+- Qualified names use a dot, including gates and imported sources.
+- An import cycle, an unknown selected name or a name collision is an error.
 
 Next: [Datasets](datasets.md).
-
-In the [weather family](weather.md):
-
-- Every name in a file, imported: `use ../shared/stats.spit` in [v2_checked.spit](https://github.com/eclnz/spit/blob/dev/examples/runnable/weather/v2_checked/v2_checked.spit)
-- A file's names under an alias: `use ../shared/stats.spit as stats` in [v4_survey.spit](https://github.com/eclnz/spit/blob/dev/examples/runnable/weather/v4_survey/v4_survey.spit)
-- Chosen names from a file: `use nonempty, average, what_if from ../shared/stats.spit as stats` in [v3_scenarios.spit](https://github.com/eclnz/spit/blob/dev/examples/runnable/weather/v3_scenarios/v3_scenarios.spit)
-- An imported check: `check: stats::nonempty` in [v3_scenarios.spit](https://github.com/eclnz/spit/blob/dev/examples/runnable/weather/v3_scenarios/v3_scenarios.spit)

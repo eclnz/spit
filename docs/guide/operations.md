@@ -219,31 +219,29 @@ In the [weather family](weather.md):
 
 #### Numbers from files
 
-When a tool needs a number that another tool prints, write the number to a file in one step and read it into a later command with `@scalar`:
+Write a number to a file in one step and read it into a later command with `SCALAR`:
 
-<!-- spit-doc: output
-spit dag numbers.spit numbers.spitout --commands
---- numbers.spit = examples/runnable/numbers/numbers.spit
---- numbers.spitout
-sources:
-    list[plot=garden]
--->
-
-```text
-  run:    wc -l < input/garden.txt > output/size/plot=garden.txt
-  run:    awk -v 'n=@scalar(output/size/plot=garden.txt, min=1)' '{ print NR "/" n ": " $0 }' input/garden.txt > output/numbered/plot=garden.txt
+```spit
+source list: FILE(Lines, ext: ".txt", dims: [plot])
+    path: "input/{plot}"
+default path: "output/{PRODUCT()}/{plot}"
+default ext: ".txt"
+operation count: (list: FILE(Lines, ext: ".txt")) -> FILE(Count)
+    command: wc -l < {list} > {output}
+operation number: (list: FILE(Lines, ext: ".txt"), size: FILE(Count, ext: ".txt")) -> FILE(Lines)
+    command: awk -v n={SCALAR(size, min: 1)} '{ print NR "/" n ": " $0 }' {list} > {output}
+product size: count(list)
+product numbered: number(list, size)
 ```
 
-When the second job starts, the runner reads the number in `size`'s file and runs `awk -v n=3 ...`. A file that holds anything but one number, or a number under `min`, fails the job before `awk` starts, so an empty list never reaches it.
+The runner reads `size` when `number` starts. For a three-line input it runs `awk` with `n=3`; an empty input produces zero, below the minimum, so the second job fails before `awk` starts.
 
-- `@scalar(port)` names a single-artifact input whose artifact is a file. It goes in a `command` or `verify` command, alone or within an argument, as in `--tr=@scalar(tr)`, but not as the program, nor after `<` or `>`.
-- The file holds one finite decimal number, such as `6.234000`, `-2`, `.5` or `1e-3`, with only whitespace around it. The tool gets the text as the first tool printed it, trimmed.
-- `min=N` and `max=N` are the least and greatest values allowed, both included: `@scalar(tr, min=5, max=100)`.
-- The number stays in its file, so a job reruns when the file changes. In quotes, `'@scalar(tr)'` is plain text.
+- `SCALAR(port)` names one file input and expands inside a command argument, as in `--tr={SCALAR(tr)}`.
+- The file holds one finite decimal number with optional surrounding whitespace. The runner trims that whitespace and preserves the number's spelling.
+- `min:` and `max:` are inclusive bounds, as in `{SCALAR(tr, min: 5, max: 100)}`.
+- The file remains an input, so changing its contents invalidates the job.
 
-In the [weather family](weather.md):
-
-- A number read from a file: `@scalar(offset)` in [v2_checked.spit](https://github.com/eclnz/spit/blob/dev/examples/runnable/weather/v2_checked/v2_checked.spit)
+The [checked weather reference](https://github.com/eclnz/spit/blob/dev/examples/runnable/weather/v2_checked/v2_checked.spit) reads its calibration with `{SCALAR(offset)}`.
 
 ## Calculating numbers
 
@@ -500,24 +498,17 @@ SPIT does not run tests of its own. It writes the commands you declare into the 
 
 `verify` tests a job's **inputs** before its main command. Use it for a condition that involves more than one input, or one the command would only discover late:
 
-<!-- spit-doc: output
-spit dag checked_copy.spit checked_copy.spitout --commands
---- checked_copy.spit = examples/runnable/verify/checked_copy.spit
---- checked_copy.spitout
-sources:
-    text[part=one]
--->
-
-```text
-  verify: test -s input/one.txt
-  run:    cp input/one.txt output/copied/part=one.txt
+```spit
+source text: FILE(Lines, ext: ".txt", dims: [part])
+    path: "input/{part}"
+operation copy: (input: FILE(Lines, ext: ".txt")) -> FILE(Lines, ext: ".txt")
+    verify: test -s {input}
+    command: cp {input} {output}
+product copied: copy(text)
+    path: "output/{part}"
 ```
 
-A `verify` command may use any input port, including a `many` port, and `{@cores}`. If it fails, the main command does not run. `spit dag --commands` lists each job's `verify` lines above the command they guard.
-
-In the [weather family](weather.md):
-
-- A test of a job's inputs: `verify clean: test -s {offset}` in [v2_checked.spit](https://github.com/eclnz/spit/blob/dev/examples/runnable/weather/v2_checked/v2_checked.spit)
+An empty input makes `test -s` fail before `cp` runs. The runner records the failure and leaves the output unwritten. The [checked weather reference](https://github.com/eclnz/spit/blob/dev/examples/runnable/weather/v2_checked/v2_checked.spit) uses `verify: test -s {offset}` before reading a calibration value.
 
 ### Artifact screens
 

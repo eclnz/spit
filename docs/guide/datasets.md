@@ -97,7 +97,7 @@ A source takes the first of these rules it has:
 
 Defining the same source's path in both files is an error. `spit check dataset.spitin --path-rules` shows which rule each product takes, and marks those the recipe gives `(recipe)`. An output's path never comes from the recipe.
 
-An entry may hold several rules, one on each line beneath the source's name, as `t1:` does in the [messy export](https://github.com/eclnz/spit/blob/dev/examples/patterns/messy/messy.spitin). See [skipping text and fixing values](artifacts.md#skipping-text-and-fixing-values). `default:` holds one rule.
+An entry may hold several rules, one on each line beneath the source's name, as `t1:` does in the inline export recipe below. See [skipping text and fixing values](artifacts.md#skipping-text-and-fixing-values). `default:` holds one rule.
 
 A default finds only the sources it can spell. One that names `{@stage}` outside an optional part finds no source, since no source is made in a stage, and one that names `sub` outside a part finds no source without `sub`. Each source adds the extension it declares, so `default: rawdata/sub-{sub}/{@product}` finds both `rawdata/sub-01/t1w.nii.gz` and `rawdata/sub-01/events.tsv`.
 
@@ -153,9 +153,7 @@ A rule matches a file's whole path, so `{region}/{site}/{day}.csv` does not matc
 
 An `inputs:` entry named `contexts:` records groups from directories, even empty ones, so a rule can notice that a group has no files. The cohort example records every subject-session folder:
 
-<!-- spit-doc: output
-spit inputs examples/patterns/cohort/cohort.spitin
--->
+<!-- spit-doc: fragment -->
 
 ```text
 sources:
@@ -224,9 +222,7 @@ There are four ways to name what to remove:
 
 An export that holds subject 4 twice, under two spellings, stops planning until the recipe keeps one:
 
-<!-- spit-doc: output
-spit inputs examples/patterns/messy/messy.spitin
--->
+<!-- spit-doc: fragment -->
 
 ```text
 note: excluded t1[cohort=patient,id=4,visit=A] (line 9): the scanner sent subject 4 twice
@@ -266,9 +262,7 @@ exclude path ProjA_Case_4_A    # the scanner sent subject 4 twice
 prefer path */* - *            # a T1 sent again in a folder of its own is a copy
 ```
 
-<!-- spit-doc: output
-spit inputs examples/patterns/messy/messy.spitin
--->
+<!-- spit-doc: fragment -->
 
 ```text
 note: excluded t1[cohort=ctrl,id=8,visit=none] by `prefer path */* - *` (line 10): a T1 sent again in a folder of its own is a copy
@@ -402,7 +396,7 @@ Save the DAG once and run it as reviews arrive.
 
 <!-- spit-doc: fragment -->
 ```sh
-spit dag examples/runnable/review/review.spitin -o study.spitdag
+spit dag examples/runnable/weather/v4_survey/v4_survey.spitin -o study.spitdag
 spit-bash run study.spitdag
 # Edit the review CSV, then resume with the same plan.
 spit-bash run study.spitdag
@@ -452,9 +446,7 @@ An inventory has sections, each optional:
 
 The cohort example's inventory records what its recipe removed, with each rule, where it is, and the reason:
 
-<!-- spit-doc: output
-spit inputs examples/patterns/cohort/cohort.spitin
--->
+<!-- spit-doc: fragment -->
 
 ```text
 removed:
@@ -482,9 +474,7 @@ The planner also needs a path rule for `reading`, from the pipeline or `source_p
 
 A source whose rules skip text with `*`, fix a value or come several to a source gives no path from an identity, so each of its records names the file SPIT found after a `:`. The path runs to the end of the line, spaces and `#` included, and one of the source's rules must read it back as the record:
 
-<!-- spit-doc: output
-spit inputs examples/patterns/messy/messy.spitin
--->
+<!-- spit-doc: fragment -->
 
 ```text
 source_paths:
@@ -522,6 +512,3 @@ contexts:
 Next: [Plans](plans.md).
 
 In the [weather family](weather.md):
-
-- A hand-written inventory in the nested form: `[day=2025-01-05,2025-01-09,2025-01-13]:` in [v1_two_sites.spitout](https://github.com/eclnz/spit/blob/dev/examples/runnable/weather/v1_means/v1_two_sites.spitout)
-- An inventory written by `spit inputs`: `source_paths:` in [v4_survey.spitout](https://github.com/eclnz/spit/blob/dev/examples/runnable/weather/v4_survey/v4_survey.spitout)

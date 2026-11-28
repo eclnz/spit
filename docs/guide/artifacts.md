@@ -325,7 +325,6 @@ The first rule reads `ProjA_Case_6_B/ProjA_6/anat_T1_6` as `t1[cohort=patient,id
 
 In the patterns:
 
-- Patients and controls in one export: `t1:` in [messy.spitin](https://github.com/eclnz/spit/blob/dev/examples/patterns/messy/messy.spitin)
 
 In the [weather family](weather.md):
 

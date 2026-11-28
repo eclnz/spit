@@ -1,3 +1,0 @@
-pipeline: "review.spit"
-root: "."
-review looked_at: "qc/looked_at.csv"

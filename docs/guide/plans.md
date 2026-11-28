@@ -75,40 +75,16 @@ The overview names the products that connect the stages. A diagram for each stag
 
 ## Job resolution
 
-Give `spit dag` a recipe, and it settles the dataset in memory and plans the jobs. The cohort example is small enough to read in full:
+Give `spit dag` a recipe to discover its inputs and bind concrete jobs. Save the simplest weather plan and ask the runner what it can run:
 
-<!-- spit-doc: output
-spit dag examples/patterns/cohort/cohort.spitin --counts
--->
+<!-- spit-doc: fragment -->
 
-```text
-jobs  step                 stage
-   4  brain = bet          anat
-   7  mc = motioncorr      func
-   7  coreg = register     func
-   4  avg = sessionavg     func
-   2  long = longitudinal
-  24  total
+```sh
+spit dag examples/runnable/weather/v1_means/v1_means.spitin -o weather.spitdag
+spit-bash plan weather.spitdag --verbose
 ```
 
-The four sessions give four `bet` jobs and four session averages. Subjects 01 and 02 have eight BOLD runs, and the recipe excludes the one with a motion spike, so seven runs give seven motion-correction and registration jobs. Subject 03 has one session and is excluded as a whole, so the two longitudinal jobs are subjects 01 and 02. `--counts` lists the jobs for each step, including steps with zero jobs, and a zero is often the first sign that a step's driving source has no files. Three views show more:
-
-- `--commands` shows each job's command with its paths filled in, with `verify` and `check` lines and a `needs:` line when the job declares resources.
-- `--jobs` lists each job's inputs and outputs.
-- `--paths` lists the artifact paths in the plan.
-
-`--counts` can precede either job view, and `--paths` and `--commands` can print together. With `-o`, only `--counts` and `--commands` also print, and `--paths` conflicts with `-o`. For the weather network, a `tally` job looks like this:
-
-<!-- spit-doc: plain -->
-
-```text
-Job 65  tally  [alerts]
-  check:  python3 -m json.tool ../raw/alerts/frost.json
-  run:    python3 /path/to/weather/steps/tally.py --alert frost --threshold ../raw/alerts/frost.json -o coast/thrift/alert_days_frost.csv coast/thrift/cleaned.csv
-  check:  test -s coast/thrift/alert_days_frost.csv
-```
-
-The input check runs before the command, and the output check after it. The paths are relative to `data/results`, where the commands run.
+There are twelve daily-mean jobs and four site-mean jobs. Each site mean waits for the daily means of that site. The `.spitdag` records each job's inputs, outputs, dependencies, commands, checks and resources; the runner's verbose plan reports whether each job is ready, waiting or current. See the [DAG format](../spitdag.md) for its fields.
 
 ## Missing work
 
