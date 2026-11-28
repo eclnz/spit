@@ -1,4 +1,4 @@
-# Prototype language specification
+# Language specification
 
 This specifies the OCaml compiler's source language: the contract the parser, the schema pass and every example follow. `language-plan.md` (D13 to D15) records why. Built-ins use uppercase names, data types start with a capital letter, and user operations, artifacts, tools, dimensions and gates use lowercase names, so a built-in never collides with a user's name. Built-ins and their parameters are documented below; user operations declare their own parameters. Each construct has one spelling: a form this replaces is removed, not kept beside it.
 
@@ -27,7 +27,7 @@ arguments  = argument {"," argument} [","]
 argument   = expression | name ":" expression
 ```
 
-A built-in takes at most one positional argument, its subject, and names every other argument; a user operation's arguments are positional in its signature's order. Binding a parameter twice, even once positionally and once by name, is an error. Unknown arguments, duplicate record keys and repeated singleton children are errors. Arguments retain source order and locations until schema binding. Comparisons do not chain. Arithmetic is left-associative; unary signs bind most tightly. Validation requires numeric results for `calculate` and conditions for `when`. Numeric built-ins are `ROUND(value, digits)`, `MIN(left, right)`, `MAX(left, right)`, `ABS(value)`, `SQRT(value)`, `EXP(value)` and `LOG(value)`.
+A built-in takes at most one positional argument, its subject, and names every other argument; a user operation's arguments are positional in its signature's order. Binding a parameter twice, even once positionally and once by name, is an error. Unknown arguments, duplicate record keys and repeated singleton children are errors. Arguments retain source order and locations until schema binding. Comparisons do not chain. Arithmetic is left-associative; unary signs bind most tightly. Validation requires numeric results for `calculate` and conditions for `when`. Numeric built-ins are `ROUND(value, digits: n)`, `MIN([a, b, ...])`, `MAX([a, b, ...])`, `ABS(value)`, `SQRT(value)`, `EXP(value)` and `LOG(value)`, each with one positional subject.
 
 The syntax reader builds names, literals, calls, lists, records, unary expressions and binary expressions without consulting declarations. Schema validation checks argument roles. Reference resolution and artifact matching occur later. Unknown references never become text.
 
@@ -70,7 +70,7 @@ product climate: average(day_means[vary: [day]])
               path: "{written$dir}/{written$stem}_summary"
   ```
 
-- Sources have `path`, `check`, `screen` and `review` children. A setting cannot be supplied both in the descriptor and as a child.
+- A source's only child is `path`. Its gates are in its descriptor, as a port's and an output's are: gates go in a descriptor wherever there is one, and a product, whose value is a call, takes them as children.
 - `stage name:` contains products, nested stages and defaults. Sources and operations are declared at file level. Repeating a stage at the same level continues it. Stages group work; dependencies determine execution order.
 - `check name: (parameter, ...)` and `screen name: (parameter, ...)` have a `command:` child. An unparameterized gate omits the value. `review: name` declares a review with no command or parameters. Gate attachments are lists of names or parameterized gate calls.
 - Declaration blocks such as `source:` and `product:` may contain entries with the keyword omitted: their child keys are declaration names. An `operation:` block contains operation declarations at file level. A `default:` block contains default settings.
@@ -96,7 +96,7 @@ The keys of one selection describe one selection, not a sequence: filtering prec
 
 ```text
 default entities: ENTITY_FORMAT(assignment: "=", separator: "_", labels: {site: "place"})
-default path: "{@stage}/{@product}[/{@entities}]"
+default path: "[{@stage}/]{@product}[/{@entities}]"
 default ext: ".txt"
 default check: [stats.nonempty]
 default uses: [awk]
@@ -104,9 +104,9 @@ default uses: [awk]
 
 - Scalar defaults use the nearest scope. Check, screen, review and tool lists accumulate from outer scopes inward; `!name` removes an inherited member. Lists are required even for one item. Each scope sets a default once.
 - Input requirements, explicit output extensions and tool dependencies belong to the operation definition. Imported operations retain them. Importing a library does not import its defaults into the caller's scope.
-- Generated products take paths, entity formatting, omitted output extensions and default output gates from their call site. Explicit settings take precedence. Operation defaults include `verify`, `calculate`, `cores`, `memory`, `uses` and `anchored`; artifact defaults include `path`, `ext`, `check`, `screen` and `review`; entity defaults use `entities`.
+- Generated products take paths, entity formatting, omitted output extensions and default output gates from their call site. Explicit settings take precedence. Operation defaults are `cores`, `memory`, `uses` and `anchored`; an implementation (`command`, `calculate` or `steps`) and `verify` belong to their operation and have no default; artifact defaults include `path`, `ext`, `check`, `screen` and `review`; entity defaults use `entities`.
 - `ENTITY_FORMAT(assignment: string, separator: string, labels: record)` describes entity spelling without a template. `labels` is optional. Dimensions retain their declared order. Assignment and separator strings are nonempty and contain no path separators. Replacement labels are strings; duplicate effective labels are errors.
-- A path rule, default or specific, is a quoted template: dimension placeholders, artifact properties such as `{location$dir}` and `{location$stem}`, contextual placeholders `{@stage}`, `{@product}` and `{@entities}`, and `[...]` optional groups, kept only where every placeholder in them has a value. `{@stage}` is empty outside a stage and `{@entities}` empty without dimensions, so they sit in optional groups when they may be empty. The declared extension is appended; dots in the path text are ordinary text. Input-discovery globs in recipes are full filenames and include their extensions.
+- A path rule, default or specific, is a quoted template: dimension placeholders, artifact properties such as `{location$dir}` and `{location$stem}`, contextual placeholders `{@stage}`, `{@product}` and `{@entities}`, and `[...]` optional groups, kept only where every placeholder in them has a value. `{@stage}` has no value outside a stage and `{@entities}` none without dimensions, so a rule that covers such a product puts them in an optional group: `{@stage}` outside one, for a product made outside every stage, is an error that says to write `[{@stage}/]`. The declared extension is appended; dots in the path text are ordinary text. This holds for every path rule, in a pipeline or in a recipe's `inputs:`; a `prefer` glob matches whole file names, extensions included.
 - Paths derived from sources refer only to sources. A source without declared dimensions can inherit them from its referenced source. A group of sidecars gives each its own rule: `path: "{raw_dwi$dir}/{raw_dwi$stem}"`, completed by its declared extension. Generated outputs remain under the output root. Entity spelling has no automatic escaping or renaming. Distinct generated artifacts resolving to the same path cause a planning error identifying both artifacts and the path.
 
 ## Shell bodies
@@ -124,7 +124,7 @@ pipeline: "v4_survey.spit"
 root: "../survey"
 tools: "network.spitenv"
 inputs:
-    reading: "{region}/{site}/{day:date}.csv"
+    reading: "{region}/{site}/{day:date}"
 exclude: reading[where: {region: "valley", site: "sedge", day: "2025-01-17"}]
     reason: "the sensor lay in grass cuttings"
 exclude: GROUP({region: "highland"})
