@@ -41,7 +41,7 @@ Settled before porting, and applied to the lists below:
 - **`artifacts --by-target` stays; `dag --tree` goes.** The by-target trace is the guide's step for finding what a missing file holds up. The text topology renderer and its layout tests are dropped.
 - **The `.spitout` goes, both reading and writing** ([#418](https://github.com/eclnz/spit/issues/418)). Tests whose subject is the file, its round trip or its equivalence with a recipe are dropped. Tests that write an inventory only as a way to give a case its sources move to whatever #418 settles for hand-written records: records in a recipe, or folders of empty files. The OCaml compiler's own `dag pipeline.spit inventory.spitout` form and the cases in `ocaml/tests/compiler.py` that use it go the same way. #418 also leaves open whether `spit inputs` stays as a report.
 - **Blob ids stay.** The runner reads `pipeline_files` and their git blob ids to tell when a pipeline changed (`changed_pipeline_files` in `runner/src/spit_bash/load.py`), and this branch keeps the version-18 contract. The OCaml writer emits an empty `pipeline_files` today, which is a parity gap.
-- **`check --path-rules` is not yet decided.** The Rust compiler listed each product's path rule and where its extension came from; the tests that wait on whether that listing stays say so.
+- **`check --path-rules` is deferred to #425:** not a merge requirement.
 - **Both policy checks are recreated for OCaml:** modules use only their layer and below, files stay short, and OCaml sources are comment-free, as they already are. AGENTS.md states the comment rule for Rust; it gains the OCaml rule when the agent notes are rewritten for the OCaml tree.
 
 Shared fixtures that are already language-neutral carry over unchanged: `tests/fixtures/comments.txt` (comment stripping), `tests/fixtures/weekly_stores`, `tests/fixtures/stages`, and the stored outputs in `tests/fixtures/outputs` other than `complete_spitout.txt` and `reviews_spitout.txt`, which are regenerated in the new syntax and compared as goldens.
@@ -613,7 +613,7 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [x] discovery_decodes_values_and_escaped_aliases_and_accepts_assignment_affixes
 - [ ] bad_declarations_are_located_and_old_forms_say_what_to_write `drop` (migration diagnostic for an old spelling)
 - [x] a_stage_spelling_covers_its_products_and_the_stages_nested_in_it
-- [ ] a_recipe_spelling_spells_the_recipes_own_source_rules (gap: `default entities` in a recipe)
+- [ ] a_recipe_spelling_spells_the_recipes_own_source_rules `drop` (a recipe uses the pipeline's entity spelling)
 - [x] a_default_that_needs_entities_leaves_a_dimensionless_source_to_its_own_rule
 
 ### `extensions.rs`: port
@@ -632,7 +632,7 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [x] extensions_are_checked_when_parsed
 - [x] a_recipe_cannot_set_ext
 - [x] an_imported_operation_brings_its_extension
-- [ ] check_says_where_each_extension_comes_from (waits on a decision about `check --path-rules`)
+- [ ] check_says_where_each_extension_comes_from deferred to #425
 
 ### `path_roundtrip.rs`: port
 
@@ -640,7 +640,7 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 
 ### `paths.rs`: port
 
-- [ ] path_coverage_exposes_default_fallbacks_and_accepts_them (waits on a decision about `check --path-rules`)
+- [ ] path_coverage_exposes_default_fallbacks_and_accepts_them deferred to #425
 - [x] an_output_with_no_rule_is_an_error_and_a_source_waits_for_one
 - [x] path_coverage_catches_missing_and_invalid_rules_without_jobs
 - [ ] bound_dag_shows_port_names_and_paths_without_commands (its example waits for the examples in the new syntax)

@@ -88,6 +88,7 @@ conditional exclusion's comment, which the Rust compiler dropped.
 D14 and D15 rewrite the syntax of every pipeline, recipe and tool environment, so work written in the current syntax is rework. The order is:
 
 - [x] Freeze the syntax: `language-spec.md` is the contract, reconciled with D15.
+- [x] Settle the specification's open points: templates as names and calls, shapes, imports, recipe inputs, a recipe's entity spelling (the pipeline's), `spit inputs` as a report and sources only on disk (#418), and `--path-rules` deferred to #425.
 - [ ] Build the parser in `parser-plan.md`, starting from the paused implementation in `git stash list` ("Paused D14/D15 implementation"): a lexer, an expression reader, the indentation reader shared by every file kind, the schema pass, and lowering into the existing AST and settings, so check, binding and the DAG writer are unchanged.
 - [ ] Convert the mocks, `examples/runnable`, the plan tests and their generators, `compiler.py`, `cli.py` and the pipelines in the runner's tests in one change, and remove every replaced form. The runner's `test_reviews` pipelines also need a join of dimension values.
 - [ ] Re-baseline: all runner example tests pass, and each remaining runner failure is a syntax leftover or a listed gap.
