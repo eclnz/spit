@@ -52,7 +52,7 @@ The existing language reference is the behavior contract for this syntax redesig
 ### D13. A path that comes from another artifact's
 
 - `beside` covered three things: a source found next to another source, an output written next to another output, and an output written next to an input. It had its own naming rules (`.ext` replaces the extension, `+.ext` appends one, `suffix "s"` inserts text), and it put placement in an operation's signature, where nothing else does.
-- **Fix:** a path rule may use another artifact's path properties, `{name$dir}` and `{name$stem}`, as commands already do. `path location_note: {location$dir}/{location$stem}.txt` puts the note beside the location. A source whose rule refers to another source and declares no dimensions takes that source's, and discovery finds it from that source's files. Sources may sit in a stage, so one `default path: {raw_dwi$dir}/{raw_dwi$stem}` covers a group of sidecars, each completed by its declared extension. A rule refers to another product with the same dimensions, not to itself or to a product whose rule refers again; a source refers only to a source. An output's path stays under the output root, so an output never writes into the dataset. `beside` and `suffix` are removed.
+- **Fix:** a path rule may use another artifact's path properties, `{name$dir}` and `{name$stem}`, as commands already do. `path location_note: {location$dir}/{location$stem}.txt` puts the note beside the location. A source whose rule refers to another source and declares no dimensions takes that source's, and discovery finds it from that source's files. Sources sit at the top level (D15), so each sidecar's rule refers to its anchor: `path: "{raw_dwi$dir}/{raw_dwi$stem}"`, completed by its declared extension. A rule refers to another product with the same dimensions, not to itself or to a product whose rule refers again; a source refers only to a source. An output's path stays under the output root, so an output never writes into the dataset. `beside` and `suffix` are removed.
 
 ### D14. One shape for every line
 
@@ -74,7 +74,8 @@ Draft, agreed in discussion; not yet built.
 
 - Several constructs are parsed by splitting on spaces and reading the words by position or by their first character: source and output descriptions (`Readings .csv [region, site] @check(rows(5))`, `Bundle / from x`), ports (`many Readings @min(2)`), call selectors (`reading @vary(day) @where(site=dune)`), the recipe's sentences (`root data`, `tools from f`, `exclude [region, site] where reading count<2`), the entity format (`{@key}={@value} separated "_"`), `use stats: file [a, b]` and `.spitenv` probes. The extension is read from the first `.` after a path rule's last placeholder. Each needs its own reader and its own errors, such as "write `Type .ext / [dims] @gates` in that order"; the extension rule broke `{id}_acq-1.5T.mat`, and a recipe comment carries data, the reason of a removal.
 - **Fix:** a token is a name, a number, a string or punctuation, and whitespace between tokens means nothing. A value is one of:
-  - a call, `name(subject, key: value, ...)`, for anything that builds, wraps or qualifies a thing: at most one positional argument, its subject, and every other argument named;
+  - a call, `name(subject, key: value, ...)`, for anything that makes, wraps or qualifies a thing: at most one positional argument, its subject, and every other argument named;
+  - a selection, `name[key: value, ...]`, for artifacts of a source or product: the named arguments narrow it, and with dimensions alone it names one artifact;
   - a list, `[a, b]`;
   - a record, `{key: value, ...}`, only for data whose keys the user chooses, such as entity values and labels;
   - a name, number or string.
@@ -82,6 +83,9 @@ Draft, agreed in discussion; not yet built.
 - **Names** are letters, digits and `_`, starting with a letter or `_`, with `$Kind`, `stats.nonempty` and `!looked_at` as forms of a name. **Strings** are in double quotes with JSON's escapes, `\"` and `\\`: paths, path templates, extensions, globs, file names, reasons and amounts with units are strings. A dimension value takes the text of a name, number or string as written, so `run: 01` keeps its leading zero and `day: "2025-01-17"` is quoted because it is not a name. A command is not a value: `command:` takes the rest of its line, or an indented block, as shell text.
 - **Parsing** is context-free: the parser builds call, list and record nodes without knowing what a name is. One later pass checks each node against a schema of the known calls (`many`, `file`, `folder`, `view`, `count`, `has`, `missing`, `groups`, `format`, `probe`, `identity` and the gates) and of each declaration's children. An unknown argument or child, a missing required one, or a value of the wrong kind is one error that names the key, and no error depends on the order of parts. Recipes and `.spitenv` files use the same parser, so their errors have lines and columns.
 - A comment carries nothing. `#` begins a comment outside a string.
+
+- A step with several outputs gives each output a child block named by the output, which holds that output's settings.
+- Sources are declared at the top of a file, never in a stage: a stage holds steps and defaults. A group of sidecars gives each source a `path:` child that refers to the source it sits beside (D13).
 
 Each construct, before and after:
 
@@ -129,19 +133,19 @@ Each construct, before and after:
   source reading: file(Readings(Raw), ext: ".csv", dims: [region, site, day])
   ```
 
-- **Call selectors.** A product named with arguments selects from it. `vary`, `each` and `same` take lists; `where` takes a record; `first` and `last` take a dimension.
+- **Call selectors.** A selection narrows a product or source; a call only makes a product or applies a type, so `clean(...)` and `reading[...]` read differently. `vary`, `each` and `same` take lists; `where` takes a record; `first` and `last` take a dimension.
 
   ```text
   cleaned = clean(reading @vary(day), calibration)
   forecast = predict(reading, model @each(scenario), parameters)
   calibrated = apply(signal, calibration @where(revision=2) @same(site))
 
-  product cleaned: clean(reading(vary: [day]), calibration)
-  product forecast: predict(reading, model(each: [scenario]), parameters)
-  product calibrated: apply(signal, calibration(where: {revision: 2}, same: [site]))
+  product cleaned: clean(reading[vary: [day]], calibration)
+  product forecast: predict(reading, model[each: [scenario]], parameters)
+  product calibrated: apply(signal, calibration[where: {revision: 2}, same: [site]])
   ```
 
-- **Extensions.** A path rule never holds the extension: the declared or default extension is appended to the rule's text, so a `.` in a rule is ordinary text, and `+.ext` and the first-dot rule go.
+- **Extensions.** An extension is a string with its dot, `".csv"` or `".nii.gz"`, the exact text appended to a path. A path rule never holds the extension: the declared or default extension is appended to the rule's text, so a `.` in a rule is ordinary text, and `+.ext` and the first-dot rule go.
 
   ```text
   path indexed: {cleaned$dir}/{cleaned$stem}.csv.idx
@@ -179,7 +183,7 @@ Each construct, before and after:
   default entities: format("{@key}={@value}", separator: "_", labels: {site: place})
   ```
 
-- **Recipes.** Every line is `keyword: value`. An artifact or a group is named by a call with its dimensions, conditions are calls compared with `==`, `!=`, `<`, `<=`, `>` or `>=`, and a reason is a child.
+- **Recipes.** Every line is `keyword: value`. An artifact is named by a selection with its dimensions, a group by `group(...)` or `groups(...)`, conditions are calls compared with `==`, `!=`, `<`, `<=`, `>` or `>=`, and a reason is a child.
 
   ```text
   pipeline v4_survey.spit
@@ -197,14 +201,14 @@ Each construct, before and after:
   pipeline: "v4_survey.spit"
   root: "../survey"
   tools: "../shared/network.spitenv"
-  exclude: reading(region: valley, site: sedge, day: "2025-01-17")
+  exclude: reading[region: valley, site: sedge, day: "2025-01-17"]
       reason: "the sensor lay in grass cuttings"
   exclude: group(region: highland)
   exclude: groups([region, site], when: count(reading) < 2)
   exclude: groups([region, site], when: has(reading, day: "2025-01-21"))
   prefer: path("*/*/calibration.txt")
       reason: "dune was recalibrated in 2025"
-  require: groups([region], when: count(contexts([region, site])) >= 2)
+  require: groups([region], when: count(contexts[region, site]) >= 2)
   review looked_at: "../survey/qc/looked_at.csv"
   ```
 
@@ -218,12 +222,21 @@ Each construct, before and after:
   python: probe(["python3", "--version"])
   ```
 
-Open questions:
+Settled in discussion:
 
-1. `name(...)` makes a product when `name` is an operation, selects artifacts when it is a product or a source, and applies a type when it is a type. The compiler always knows which; a reader needs to know what the name is. Types are capitalised; operations and products share lowercase.
-2. A step with several outputs, `product site_mean, site_spread: summarise(thinned)`, needs a form for each output's children, such as its path.
-3. Whether a source may sit in a stage after D14, where stages hold steps and defaults only, decides where a group of sidecars' default path is written (D13).
-4. Whether an extension is a string with its dot, `".csv"`, or a name without it, `csv`, which would also need `nii.gz`.
+1. Calls make or apply and selections narrow, so `reading[vary: [day]]` selects and `clean(reading)` makes: a reader no longer needs to know what a name is to read the form. This keeps the spelling identities already have.
+2. A step's outputs each take a child block by name:
+
+   ```text
+   product site_mean, site_spread: summarise(thinned)
+       site_mean:
+           path: "means/{region}/{site}"
+       site_spread:
+           path: "spreads/{region}/{site}"
+   ```
+
+3. Sources stay at the top level. The sources-in-stages form built for D13 is removed when D15 is built, and the sidecar stage in `tests/companion_tests.ml` becomes a `path:` child on each sidecar.
+4. Extensions are strings with their dot.
 
 ### D6. Gate kinds are too alike
 
