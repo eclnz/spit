@@ -38,7 +38,7 @@ The syntax reader builds names, literals, calls, lists, records, unary expressio
 - `VIEW(type)` describes an output directory assembled from other outputs. It can also describe a directory-view input requirement, but cannot declare a source.
 - `MANY(description, min: number)` describes an input collection. `min` is an optional positive integer. Collections do not nest.
 
-Every artifact port explicitly declares `FILE`, `FOLDER` or `VIEW`. Input collections wrap that description with `MANY`. Sources and file input ports state their extension explicitly. Outputs may omit it and inherit the call site's `default ext`; an explicit extension wins. An input's representation and extension must match, as well as its data type.
+Every artifact port explicitly declares `FILE`, `FOLDER` or `VIEW`. Input collections wrap that description with `MANY`. Sources and file input ports state their extension explicitly. A file input may accept several extensions as a list, `FILE(Mean, ext: [".txt", ".csv"])`, so a shared operation can read each; there is no extension that accepts anything. A source and an output each name one file, so their `ext` is one string. Outputs may omit it and inherit the call site's `default ext`; an explicit extension wins. An input's representation must match what it reads, its extension must be the one it names or one of its list, and its data type must match.
 
 User type applications use calls: `Readings(Raw)` and `Readings($Kind)`. A type declaration is `type: Readings($Kind)`; an unparameterized declaration is `type: Mean`.
 

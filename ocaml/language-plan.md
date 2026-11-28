@@ -56,13 +56,13 @@ The existing language reference is the behavior contract for this syntax redesig
 
 ### D14. One shape for every line
 
-Agreed in discussion; not yet built.
+Agreed; not yet built. `language-spec.md` is the contract.
 
 - Today a line is `keyword name: value`, `keyword: value`, `keyword name` or `keyword name:` with a block. `type Readings<$Kind>`, `review looked_at` and `tool python` have no colon, and `operation day_mean(day) -> Mean` has a value but no colon.
 - **Fix:** every line is `keyword [name]: [value]`, and lines indented under it are its children. Name-only lines become value lines: `type Readings: <$Kind>`, `review: looked_at`, `tool: python`. An operation is `operation day_mean: (day) -> Mean`, and a composite's body is a `steps:` child, so an operation has exactly one of `command`, `calculate` or `steps`. A keyword's block of entries and its single lines both stay: they are two layouts of the same declarations.
 - A replaced form is removed in the same change, never kept beside the new one. That includes the bare `x = f(...)` step that commit `9ec757bc` added beside `product x = f(...)`.
 
-Still proposed:
+Settled in discussion, and written into `language-spec.md`:
 
 1. Each operation's `command`, `verify`, `calculate`, `steps`, `resources`, `uses` and `anchored` are children of its declaration, replacing `command NAME:` and the other top-level lines that repeat its name. Operations are then declared at the top of a file, not in a stage, which keeps indentation to two levels; a stage's `default uses:` stops reaching them.
 2. `product` is required on every step, written `product name: call(...)` with the call as its value, and a `product:` block holds several.
