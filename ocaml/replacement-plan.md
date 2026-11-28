@@ -107,6 +107,8 @@ The nine usability answer-key runs still reject the archived recipes' earlier sy
 
 ## Reference example reduction
 
+The reference reduction landed in `d283cfca`.
+
 The user approved keeping substantial reference pipelines and teaching individual concepts inline in the guide. The catalog contains six entry points: the four weather versions, analytics and MRtrix ACT. Overlapping examples, their data and stored inventories are removed. The domain references use D15 and retain their reviewed graph counts. Five runner integration tests use weather and an inline declared-script case; focused runner suites retain the individual failure contracts.
 
 Native and bytecode compiler suites and the full runner suite (639 tests, two skips) pass. The strict documentation build and rewritten guide snippets pass. The retained reference checker validates five complete plans and keeps weather v3's existing missing-call-metadata failure under #422; its graph and commands are checked before that assertion. Untouched guide snippets still need the broader language migration, which this reduction does not certify.

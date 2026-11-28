@@ -2,6 +2,8 @@
 
 Keep substantial reference pipelines; teach individual concepts in the user guide.
 
+The implementation and verification steps below landed in `d283cfca`.
+
 - [x] Keep the four weather versions, analytics and MRtrix ACT; delete overlapping examples and stored inventories. The catalog goes from 32 entry points to six, and 288 tracked example files are removed.
 - [x] Convert the retained domain examples to the current language and check their plans against reviewed graph expectations. Analytics keeps 34 jobs and 32 dependencies; MRtrix keeps 93 jobs and 126 dependencies.
 - [x] Reduce the example harness to the retained references and current CLI; preserve independent graph validation and negative probes for syntax, requirements, missing sources, command arguments, dependencies and classification.
