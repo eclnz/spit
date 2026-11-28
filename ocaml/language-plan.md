@@ -54,6 +54,140 @@ The existing language reference is the behavior contract for this syntax redesig
 - `beside` covered three things: a source found next to another source, an output written next to another output, and an output written next to an input. It had its own naming rules (`.ext` replaces the extension, `+.ext` appends one, `suffix "s"` inserts text), and it put placement in an operation's signature, where nothing else does.
 - **Fix:** a path rule may use another artifact's path properties, `{name$dir}` and `{name$stem}`, as commands already do. `path location_note: {location$dir}/{location$stem}.txt` puts the note beside the location. A source whose rule refers to another source and declares no dimensions takes that source's, and discovery finds it from that source's files. Sources may sit in a stage, so one `default path: {raw_dwi$dir}/{raw_dwi$stem}` covers a group of sidecars, each completed by its declared extension. A rule refers to another product with the same dimensions, not to itself or to a product whose rule refers again; a source refers only to a source. An output's path stays under the output root, so an output never writes into the dataset. `beside` and `suffix` are removed.
 
+### D14. One shape for every line
+
+Agreed in discussion; not yet built.
+
+- Today a line is `keyword name: value`, `keyword: value`, `keyword name` or `keyword name:` with a block. `type Readings<$Kind>`, `review looked_at` and `tool python` have no colon, and `operation day_mean(day) -> Mean` has a value but no colon.
+- **Fix:** every line is `keyword [name]: [value]`, and lines indented under it are its children. Name-only lines become value lines: `type Readings: <$Kind>`, `review: looked_at`, `tool: python`. An operation is `operation day_mean: (day) -> Mean`, and a composite's body is a `steps:` child, so an operation has exactly one of `command`, `calculate` or `steps`. A keyword's block of entries and its single lines both stay: they are two layouts of the same declarations.
+- A replaced form is removed in the same change, never kept beside the new one. That includes the bare `x = f(...)` step that commit `9ec757bc` added beside `product x = f(...)`.
+
+Still proposed:
+
+1. Each operation's `command`, `verify`, `calculate`, `steps`, `resources`, `uses` and `anchored` are children of its declaration, replacing `command NAME:` and the other top-level lines that repeat its name. Operations are then declared at the top of a file, not in a stage, which keeps indentation to two levels; a stage's `default uses:` stops reaching them.
+2. `product` is required on every step, with a `product:` block for several.
+
+### D15. Delimiters carry structure, not spaces
+
+Draft, not yet agreed or built.
+
+- Several constructs are parsed by splitting on spaces and reading the words by position or by their first character: source and output descriptions (`Readings .csv [region, site] @check(rows(5))`, `Bundle / from x`), call selectors (`reading @vary(day) @where(site=dune)`), the recipe's sentences (`root data`, `tools from f`, `review x from f`, `exclude [region, site] where reading count<2`), the entity format (`{@key}={@value} separated "_"`), `use stats: file [a, b]`, and the extension, read from the first `.` after a path rule's last placeholder. Each needs its own rule and its own errors, such as "write `Type .ext / [dims] @gates` in that order", and the extension rule broke `{id}_acq-1.5T.mat`. A recipe comment also carries data: the text after `#` becomes a removal's reason.
+- **Fix:** whitespace is insignificant between tokens, as in JSON; delimiters carry the structure. A value is a name, a number, quoted text, a path template, a list `[a, b]`, a record `{key: value, ...}` or a call `f(...)`. Command lines are the one exception: their words are shell words. Comments carry nothing.
+- A record has two layouts that mean the same data, as YAML's flow and block styles do: `{key: value, ...}` on one line, or the keyword's line followed by indented `key: value` lines. A list in block layout is one entry per indented line. A keyword's block of entries and its single lines both stay (D14).
+- An unknown key, a missing required key or a value of the wrong kind is an error that names the key, so no error depends on the order of parts.
+
+Each construct, before and after:
+
+- **Source descriptions.** Keys: `type`, `ext`, `dims`, `kind` (`file` by default, or `folder`), `under` (`pipeline` for a file beside the pipeline, replacing `here`), `check`, `screen` and `review`, each a list.
+
+  ```text
+  source reading: Readings .csv [region, site, day] @check(rows(5))
+  source trip: Notes / [trip]
+  source tabulate: Script .py here
+
+  source reading: {type: Readings, ext: .csv, dims: [region, site, day], check: [rows(5)]}
+  source trip: {type: Notes, kind: folder, dims: [trip]}
+  source tabulate: {type: Script, ext: .py, under: pipeline}
+  ```
+
+- **Ports and outputs.** The same record. `many: true` and `min` replace `many` and `@min`; `kind: folder` with `seed: port` replaces `/ from port`, and `kind: view` replaces `/ view`.
+
+  ```text
+  operation clean(days: many Readings @min(2), offset: Offset) -> Readings .csv @review(looked_at)
+  operation order(board: Table) -> (sorted: Table .tsv, counts: Table .txt @check(!stats.nonempty))
+  operation catalogue(bundle: Bundle) -> Catalogue / from bundle
+
+  operation clean: (days: {type: Readings, many: true, min: 2}, offset: Offset) -> {type: Readings, ext: .csv, review: [looked_at]}
+  operation order: (board: Table) -> (sorted: {type: Table, ext: .tsv}, counts: {type: Table, ext: .txt, check: [!stats.nonempty]})
+  operation catalogue: (bundle: {type: Bundle, kind: folder}) -> {type: Catalogue, kind: folder, seed: bundle}
+  ```
+
+  A port or output that is only a type writes the type alone, as `offset: Offset` and `(board: Table)` above. That is the one shorthand: a type name stands for `{type: Name}`.
+
+- **Call selectors.** A record after the argument, so the words between them stop mattering. Keys: `vary`, `each` and `same`, each a list; `where`, a record; `first` or `last`, a dimension.
+
+  ```text
+  cleaned = clean(reading @vary(day), calibration)
+  forecast = predict(reading, model @each(scenario), parameters)
+  calibrated = apply(signal, calibration @where(revision=2) @same(site))
+
+  cleaned = clean(reading {vary: [day]}, calibration)
+  forecast = predict(reading, model {each: [scenario]}, parameters)
+  calibrated = apply(signal, calibration {where: {revision: 2}, same: [site]})
+  ```
+
+- **Extensions.** A path rule never holds the extension. The declared or default extension is appended to the rule's text, so a `.` in a rule is ordinary text, and `+.ext` and the first-dot rule go.
+
+  ```text
+  path reading: {region}/{site}/{day}.csv
+  path indexed: {cleaned$dir}/{cleaned$stem}.csv.idx
+
+  path reading: {region}/{site}/{day}
+  path indexed: {cleaned$dir}/{cleaned$stem}.csv
+  ```
+
+  `indexed` declares `ext: .idx`, which makes `site=dune.csv.idx`.
+
+- **Imports, resources, tools and gates.**
+
+  ```text
+  use stats: stats_mock.spit [nonempty, average, what_if]
+  resources table: cores=1, memory=64M
+  uses write: python, !awk
+  default check: stats.nonempty
+
+  use stats: {file: stats_mock.spit, names: [nonempty, average, what_if]}
+  resources table: {cores: 1, memory: 64M}
+  uses write: [python, !awk]
+  default check: [stats.nonempty]
+  ```
+
+- **Entity spelling.** Labels move into the format record.
+
+  ```text
+  default entities: {@key}={@value} separated "_"
+  entities site: place
+
+  default entities: {format: "{@key}={@value}", separator: "_", labels: {site: place}}
+  ```
+
+- **Recipes.** Every line is `keyword: value`. A rule's reason is a `reason` field, and conditions are calls: `count(source)`, `count(contexts[dims])`, `has(source, {dim: value})` and `missing(source, {dim: value})`, compared with `==`, `!=`, `<`, `<=`, `>` or `>=`.
+
+  ```text
+  pipeline v4_survey.spit
+  root ../survey
+  tools from ../shared/network.spitenv
+  exclude reading[region=valley,site=sedge,day=2025-01-17]    # the sensor lay in grass cuttings
+  exclude [region=highland]
+  exclude:
+      [region, site] where reading count<2
+      [region, site] where reading has day=2025-01-21
+  prefer path */*/calibration.txt    # dune was recalibrated in 2025
+  require [region] where contexts[region,site] count>=2
+  review looked_at from ../survey/qc/looked_at.csv
+
+  pipeline: v4_survey.spit
+  root: ../survey
+  tools: ../shared/network.spitenv
+  exclude: {artifact: reading {region: valley, site: sedge, day: 2025-01-17}, reason: "the sensor lay in grass cuttings"}
+  exclude: {group: {region: highland}}
+  exclude:
+      {groups: [region, site], when: count(reading) < 2}
+      {groups: [region, site], when: has(reading, {day: 2025-01-21})}
+  prefer: {path: "*/*/calibration.txt", reason: "dune was recalibrated in 2025"}
+  require: {groups: [region], when: count(contexts[region, site]) >= 2}
+  review looked_at: {file: ../survey/qc/looked_at.csv}
+  ```
+
+- **Tool environments.** A tool's identity is a record: `{identity: system-awk}` or `{probe: [python3, --version]}`, replacing `python: probe python3 --version`.
+
+Open questions:
+
+1. The type-name shorthand for ports and outputs keeps the common case short but is a second spelling of `{type: Name}`. The alternative is to write every port as a record.
+2. A selector record follows its argument after a space, `reading {vary: [day]}`. That relies on whitespace being insignificant before `{`, which holds everywhere else, but a reader may take it for two arguments.
+3. Whether a source may also sit in a stage after D14, where stages hold steps and defaults only, decides where a group of sidecars' default path is written (D13).
+4. `memory: 64M` is a bare word with a unit; JSON would quote it or give a number of bytes.
+
 ### D6. Gate kinds are too alike
 
 - `GateDef.Command` is optional for every kind, so `review looked_at: rm -rf /` parses, and so does `check orphan` with no command.
