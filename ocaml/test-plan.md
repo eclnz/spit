@@ -597,7 +597,7 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] an_old_form_says_what_to_write `drop` (migration diagnostic for an old spelling)
 - [x] an_unknown_built_in_is_an_error
 - [x] optional_groups_and_labels_resolve_for_each_cohort_product
-- [x] optional_groups_reject_unknown_dimensions_and_invalid_nesting
+- [ ] optional_groups_reject_unknown_dimensions_and_invalid_nesting (nesting is an error again; `optional_groups_may_nest` in `tests/path_tests.ml` is reversed when the parser is rebuilt)
 - [x] a_dimensionless_product_omits_an_optional_entities_group
 - [ ] labels_are_gone_and_say_what_to_write_instead `drop` (migration diagnostic for an old spelling)
 - [ ] an_explicit_optional_path_has_an_editor_hint `drop` (the editor contract is dropped; #423)
