@@ -2,6 +2,8 @@
 
 Bring weather v3's saved plan up to the existing version-18 provenance contract. Usability scenario conversion and editor integration are excluded by the user's scope decision. Documentation remains required work.
 
+The implementation and verification steps below landed in `219ab8ee`.
+
 - [x] Preserve composite call identity, parent calls and written locations through expansion and checking.
 - [x] Write ordered `calls` and each job's source origin once per step, retaining the current work graph and commands.
 - [x] Check imported and nested composite origins, repeated calls and source ordering; keep weather v3's existing reference expectation.

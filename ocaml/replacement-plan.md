@@ -120,6 +120,8 @@ Native and bytecode compiler suites and the full runner suite (639 tests, two sk
 
 ## Weather v3 provenance
 
+The provenance fix and scope decisions landed in `219ab8ee`.
+
 The saved plan carries ordered composite calls and each job's source file, line and enclosing call. All six retained reference plans pass, including weather v3's existing expectation. Three provenance tests cover nested repeated calls, root-call source order, primitive origins and separate files with identical contents. Native and bytecode suites pass 226 plan tests with three known gaps. The binding architecture page describes the OCaml types and provenance path; unsupported editor guidance is removed from the public guide. The broader documentation migration remains required.
 
 The full runner suite passes 639 tests with two skips. Both performance regression checks against `4bf369b9` pass with unchanged work output after excluding provenance. Formatting, Messie, retained source links and the strict documentation build pass.
