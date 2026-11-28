@@ -48,7 +48,7 @@ class ExampleTests(unittest.TestCase):
         result = spit_bash("plan", recipe, "--verbose")
         self.assertEqual(result.stdout.count("input changed"), 2, result.stdout)
         environment = folder / "runtime.spitenv"
-        environment.write_text("tools:\n    python: declared-upgrade\n")
+        environment.write_text('tools:\n    python: IDENTITY("declared-upgrade")\n')
         result = spit_bash("plan", recipe, "--verbose")
         self.assertIn("tool python changed since it was last recorded:", result.stderr)
         self.assertEqual(result.stdout.count("ready   joined: tool python changed"), 1, result.stdout)
@@ -129,17 +129,17 @@ class ExampleTests(unittest.TestCase):
         (folder / "input.txt").write_text("Hello\n")
         pipeline = folder / "analysis.spit"
         pipeline.write_text(
-            "source script : Script .py\n"
-            "source lines : Lines .txt\n\n"
-            "default path: out/{@product}\n"
-            "path script: scripts/transform.py\n"
-            "path lines: input.txt\n\n"
-            "operation prepare(lines: Lines) -> Lines .txt\n"
-            "command prepare: cp {lines} {@output}\n\n"
-            "operation process(script: Script, lines: Lines) -> Lines .txt\n"
-            "command process: python3 {script} {lines} > {@output}\n\n"
-            "prepared = prepare(lines)\n"
-            "result = process(script, prepared)\n"
+            'source script: FILE(Script, ext: ".py")\n'
+            '    path: "scripts/transform"\n'
+            'source lines: FILE(Lines, ext: ".txt")\n'
+            '    path: "input"\n'
+            'default path: "out/{PRODUCT()}"\n'
+            'operation prepare: (lines: FILE(Lines, ext: ".txt")) -> FILE(Lines, ext: ".txt")\n'
+            "    command: cp {lines} {output}\n"
+            'operation process: (script: FILE(Script, ext: ".py"), lines: FILE(Lines, ext: ".txt")) -> FILE(Lines, ext: ".txt")\n'
+            "    command: python3 {script} {lines} > {output}\n"
+            "product prepared: prepare(lines)\n"
+            "product result: process(script, prepared)\n"
         )
 
         result = spit_bash("run", str(pipeline), "--root", str(folder))
@@ -194,7 +194,7 @@ class ExampleTests(unittest.TestCase):
         )
 
         pipeline = self.examples / "checks/notes.spit"
-        pipeline.write_text(pipeline.read_text().replace("contains(today)", "contains(for)"))
+        pipeline.write_text(pipeline.read_text().replace('contains("today")', 'contains("for")'))
         result = spit_bash("plan", recipe, "--verbose")
         self.assertIn("[1] check   copy day=monday: checks changed", result.stdout)
         self.assertIn("[2] ready   copy day=tuesday: input changed", result.stdout)

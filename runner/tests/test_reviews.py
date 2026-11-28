@@ -283,8 +283,10 @@ product final: finish(calculated)
             )
             .replace("review: [looked_at]", "review: [looked_at], screen: [usable]")
             .replace(
-                "last = finish(made)",
-                "last = finish(made @review(publish))",
+                "product last: finish(made)",
+                'operation publish_one: (input: FILE(Text, ext: ".txt", review: [publish])) -> FILE(Text)\n'
+                "    command: cp {input} {output}\n"
+                "product last: publish_one(made)",
             )
         )
         dag = self.saved(pipeline)
@@ -475,18 +477,22 @@ operation gated: (input: FILE(Text, ext: ".txt")) -> FILE(Text, review: [looked_
         self.assertIn(" failed, 5 not required, ", self.run_saved(dag))
         self.assertTrue((self.root / "p6/02.txt").exists())
 
-    def test_one_call_attaches_checks_screens_and_reviews(self):
-        pipeline = """review looked_at
-check sound: test -s {@path}
-screen usable: grep -qx 01 {@path}
-source raw : Text [sub]
-operation copy_raw(input: Text) -> Text
-command copy_raw: cp {input} {@output}
-gated = copy_raw(raw @check(sound) @screen(usable) @review(looked_at))
-other = copy_raw(raw)
-path raw: data/{sub}.txt
-path gated: gated/{sub}.txt
-path other: other/{sub}.txt
+    def test_one_input_port_attaches_checks_screens_and_reviews(self):
+        pipeline = """review: looked_at
+check sound:
+    command: test -s {ARTIFACT()}
+screen usable:
+    command: grep -qx 01 {ARTIFACT()}
+source raw: FILE(Text, ext: ".txt", dims: [sub])
+    path: "data/{sub}"
+operation gated_copy: (input: FILE(Text, ext: ".txt", check: [sound], screen: [usable], review: [looked_at])) -> FILE(Text, ext: ".txt")
+    command: cp {input} {output}
+operation copy_raw: (input: FILE(Text, ext: ".txt")) -> FILE(Text, ext: ".txt")
+    command: cp {input} {output}
+product gated: gated_copy(raw)
+    path: "gated/{sub}"
+product other: copy_raw(raw)
+    path: "other/{sub}"
 """
         dag = self.saved(pipeline)
         jobs = json.loads(Path(dag).read_text())["jobs"]

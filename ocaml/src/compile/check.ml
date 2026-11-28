@@ -329,9 +329,12 @@ let driver name (params : param array) selections =
   let+ _ =
     read_list
       (fun i ->
-        if Array.to_list selections.(i).varying <> varied then error (Problem.Parallel_vary name)
-        else if selections.(i).effective <> selections.(Option.get chosen).effective then
-          error (Problem.Parallel_dimensions name)
+        if List.sort compare (Array.to_list selections.(i).varying) <> List.sort compare varied then
+          error (Problem.Parallel_vary name)
+        else if
+          List.sort compare (Array.to_list selections.(i).effective)
+          <> List.sort compare (Array.to_list selections.(Option.get chosen).effective)
+        then error (Problem.Parallel_dimensions name)
         else Ok ())
       many
   in

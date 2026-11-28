@@ -158,6 +158,23 @@ let job_json with_ids resolved paths dependents (job : job) commands verify chec
        ("anchored", Bool step.configuration.anchored);
      ]
     @ collection_json resolved step params
+    @ (if job.missing = [] then []
+       else
+         [
+           ( "missing",
+             list
+               (fun (gap : missing_input) ->
+                 Object
+                   [
+                     ("message", Text gap.message);
+                     ( "member",
+                       option
+                         (fun values ->
+                           strings (List.map (symbol_text resolved.checked.symbols) values))
+                         gap.member );
+                   ])
+               job.missing );
+         ])
     @ (if screens = [] then [] else [ ("screens", list Artifact_check.screen_json screens) ])
     @
     match

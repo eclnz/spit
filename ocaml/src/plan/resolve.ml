@@ -171,6 +171,11 @@ let render_values state dims values =
        (fun d v -> symbol_text state.checked.symbols d ^ "=" ^ symbol_text state.checked.symbols v)
        dims values)
 
+let defers_missing state =
+  List.exists
+    (function Review _ | Screen _ -> true | Check _ -> false)
+    state.checked.pipeline.syntax.gates
+
 let matching_inputs state inputs entities =
   let+ values =
     read_list
@@ -200,16 +205,19 @@ let align_members state inputs values =
     List.filter (fun i -> inputs.params.(i).many) (List.init (Array.length inputs.params) Fun.id)
   in
   let members port =
-    read_list
-      (fun id -> project "collection member" inputs.step.varying (artifact state id).entities)
-      (Array.to_list values.(port))
+    let+ keys =
+      read_list
+        (fun id -> project "collection member" inputs.step.varying (artifact state id).entities)
+        (Array.to_list values.(port))
+    in
+    List.sort (compare_values state.checked.symbols) keys
   in
   match many with
-  | [] -> Ok ()
+  | [] -> Ok []
   | first :: rest ->
       let* expected = members first in
       let varying = Array.to_list inputs.step.varying in
-      let+ _ =
+      let+ gaps =
         read_list
           (fun port ->
             let* actual = members port in
@@ -221,7 +229,24 @@ let align_members state inputs values =
                     { operation; holder; other; member = render_values state varying member })
             in
             let port_name = inputs.params.(port).name and first_name = inputs.params.(first).name in
-            if actual = expected then Ok ()
+            if actual = expected then Ok []
+            else if defers_missing state then
+              let gaps port wanted present =
+                let held = Hashtbl.create (List.length present) in
+                List.iter (fun key -> Hashtbl.replace held key ()) present;
+                List.filter_map
+                  (fun member ->
+                    if Hashtbl.mem held member then None
+                    else
+                      let message =
+                        Problem.render
+                          (Problem.Missing_input
+                             { port; operation; at = render_values state varying member })
+                      in
+                      Some { message; member = Some member })
+                  wanted
+              in
+              Ok (gaps port_name expected actual @ gaps first_name actual expected)
             else
               error
                 (match only_in port_name actual first_name expected with
@@ -232,12 +257,12 @@ let align_members state inputs values =
                       ~default:(Problem.Parallel_order operation)))
           rest
       in
-      ()
+      List.concat gaps
 
 let make_job state index inputs dims values =
   let entities = Array.of_list (List.combine (Array.to_list dims) values) in
   let* matched = matching_inputs state inputs entities in
-  let* () = align_members state inputs matched in
+  let* missing = align_members state inputs matched in
   let producers id =
     let found = artifact state id in
     if found.members = [||] then Option.to_list found.producer
@@ -259,7 +284,8 @@ let make_job state index inputs dims values =
         Array.map (fun product -> add_artifact state product entities (Some id)) inputs.step.outputs
       in
       ignore
-        (Table.add state.jobs { id; step = index; inputs = matched; outputs; entities; depends_on });
+        (Table.add state.jobs
+           { id; step = index; inputs = matched; outputs; entities; depends_on; missing });
       Ok ()
 
 let resolve_step state index (step : step) =

@@ -160,6 +160,8 @@ type artifact = {
   members : Artifact_id.t array;
 }
 
+type missing_input = { message : string; member : Symbol.t list option }
+
 type job = {
   id : Job_id.t;
   step : int;
@@ -167,6 +169,7 @@ type job = {
   outputs : Artifact_id.t array;
   entities : entities;
   depends_on : Job_id.t list;
+  missing : missing_input list;
 }
 
 type resolved = { checked : checked; artifacts : artifact array; jobs : job array }

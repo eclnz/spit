@@ -89,8 +89,18 @@ D14 and D15 rewrite the syntax of every pipeline, recipe and tool environment, s
 
 - [x] Freeze the syntax: `language-spec.md` is the contract, reconciled with D15.
 - [x] Settle the specification's open points: templates as names and calls, shapes, imports, recipe inputs, a recipe's entity spelling (the pipeline's), `spit inputs` as a report and sources only on disk (#418), and `--path-rules` deferred to #425.
-- [ ] Build the parser in `parser-plan.md`, starting from the paused implementation in `git stash list` ("Paused D14/D15 implementation"): a lexer, an expression reader, the indentation reader shared by every file kind, the schema pass, and lowering into the existing AST and settings, so check, binding and the DAG writer are unchanged.
-- [ ] Convert the mocks, `examples/runnable`, the plan tests and their generators, `compiler.py`, `cli.py` and the pipelines in the runner's tests in one change, and remove every replaced form. The runner's `test_reviews` pipelines also need a join of dimension values.
-- [ ] Re-baseline: all runner example tests pass, and each remaining runner failure is a syntax leftover or a listed gap.
+- [x] Build the parser in `parser-plan.md`: a lexer, an expression reader, the indentation reader shared by every file kind, the schema pass, and lowering into the existing AST and settings (`5dcb2631`).
+- [x] Convert the mocks, `examples/runnable`, the plan tests and their generators, `compiler.py`, `cli.py` and the pipelines in the runner's tests; implement a join of dimension values (`5dcb2631`, `fa943195`). The continuation converts the two remaining review tests' call-site gates to input descriptors.
+- [x] Re-baseline: all 649 runner tests pass with two skips in the D15 runner continuation checkpoint, including all 15 runnable-example tests.
 - [ ] Resume the test port in `test-plan.md` in the new syntax.
 - [ ] Then the merge blockers: compiler parity (#422), the editor replacement (#423), the version bump and the conflict with `dev`.
+
+## D15 runner continuation
+
+The native parser, compiler and CLI suites pass. The plan suite passes 223 tests with three known gaps. All 24 runner review tests pass: paired collections accept different orders of the same varied dimensions, and a pipeline declaring screens or reviews records missing pairs in the version-18 DAG's `missing` array. The runner decides whether each missing member is required. Ordinary ungated mismatches remain errors. Two review tests use input descriptors for their gates, as the agreed language specifies.
+
+The collection tests also cover reversed source dimension order, gaps on either port, and the distinction between a check and a runtime gate. Native and bytecode verification pass. All 15 runnable-example tests pass after converting the declared-script pipeline, the edited check parameter and the tool identity used by their tests. The full runner suite passes 649 tests with two skips.
+
+Performance regression checks against `fa943195` pass: the 2,000-step pipeline check takes 19.8 ms before and 19.0 ms after; the 1,000-subject dataset's discovery takes 2261.2 / 2297.4 ms, DAG 1383.0 / 1431.0 ms, and check 4.5 / 4.6 ms. The dataset's planned output is unchanged after excluding provenance, as the harness compares it.
+
+The nine usability answer-key runs still reject the archived recipes' earlier syntax. Their failures are identical with `fa943195`; converting these scenarios remains part of #422. Formatting and Messie checks pass.
