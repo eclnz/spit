@@ -9,23 +9,24 @@ from test_cli import call
 
 
 PIPELINE = """\
-review looked_at
-source raw : Text [sub]
-operation copy_raw(input: Text) -> Text @review(looked_at)
-operation finish(input: Text) -> Text
-operation merge(first: many Text, second: many Text) -> Text
-command copy_raw: cp {input} {@output}
-command finish: cp {input} {@output}
-command merge: printf "%s\u005c\u005cn" @join(first.sub, ",") {first.sub} {second.sub} > {@output}
-made = copy_raw(raw)
-other = finish(raw)
-last = finish(made)
-total = merge(made @vary(sub), other @vary(sub))
-path raw: data/{sub}.txt
-path made: work/{sub}.txt
-path other: other/{sub}.txt
-path last: last/{sub}.txt
-path total: total.txt
+review: looked_at
+default ext: ".txt"
+source raw: FILE(Text, ext: ".txt", dims: [sub])
+    path: "data/{sub}"
+operation copy_raw: (input: FILE(Text, ext: ".txt")) -> FILE(Text, review: [looked_at])
+    command: cp {input} {output}
+operation finish: (input: FILE(Text, ext: ".txt")) -> FILE(Text)
+    command: cp {input} {output}
+operation merge: (first: MANY(FILE(Text, ext: ".txt")), second: MANY(FILE(Text, ext: ".txt"))) -> FILE(Text)
+    command: printf "%s\u005c\u005cn" {JOIN(VALUE(first, dim: sub), separator: ",")} {VALUE(first, dim: sub)} {VALUE(second, dim: sub)} > {output}
+product made: copy_raw(raw)
+    path: "work/{sub}"
+product other: finish(raw)
+    path: "other/{sub}"
+product last: finish(made)
+    path: "last/{sub}"
+product total: merge(made[vary: [sub]], other[vary: [sub]])
+    path: "total"
 """
 
 
@@ -38,7 +39,7 @@ class ReviewTests(unittest.TestCase):
         (self.root / "data").mkdir()
         for sub in ("01", "02"):
             (self.root / f"data/{sub}.txt").write_text(sub + "\n")
-        (self.root / "recipe.spitin").write_text("pipeline pipeline.spit\nroot .\nreview looked_at from qc.csv\n")
+        (self.root / "recipe.spitin").write_text('pipeline: "pipeline.spit"\nroot: "."\nreview looked_at: "qc.csv"\n')
 
     def saved(self, pipeline=PIPELINE):
         spit = os.environ.get("SPIT")
@@ -132,18 +133,19 @@ class ReviewTests(unittest.TestCase):
 
     def test_a_screen_withholds_a_calculation_and_its_consumer(self):
         dag = self.saved("""\
-review looked_at
-screen usable: grep -qx 01 {@path}
-source raw : Scalar .txt [sub]
-operation double(value: Scalar @screen(usable)) -> Scalar .txt
-calculate double: value * 2
-operation finish(value: Scalar) -> Text .txt
-command finish: printf '%s\\n' @scalar(value) > {@output}
-calculated = double(raw)
-final = finish(calculated)
-path raw: data/{sub}.txt
-path calculated: calculated/{sub}.txt
-path final: final/{sub}.txt
+review: looked_at
+screen usable:
+    command: grep -qx 01 {ARTIFACT()}
+source raw: FILE(Scalar, ext: ".txt", dims: [sub])
+    path: "data/{sub}"
+operation double: (value: FILE(Scalar, ext: ".txt", screen: [usable])) -> FILE(Scalar, ext: ".txt")
+    calculate: value * 2
+operation finish: (value: FILE(Scalar, ext: ".txt")) -> FILE(Text, ext: ".txt")
+    command: printf '%s\\n' {SCALAR(value)} > {output}
+product calculated: double(raw)
+    path: "calculated/{sub}"
+product final: finish(calculated)
+    path: "final/{sub}"
 """)
         self.run_saved(dag)
         self.assertEqual((self.root / "calculated/01.txt").read_bytes(), b"2.0\n")
@@ -166,11 +168,14 @@ path final: final/{sub}.txt
 
     def test_clean_keeps_verdict_files_and_rejected_potential_outputs(self):
         recipe = self.root / "recipe.spitin"
-        recipe.write_text(recipe.read_text().replace("from qc.csv", "from last/qc.csv"))
+        recipe.write_text(recipe.read_text().replace('"qc.csv"', '"last/qc.csv"'))
         pipeline = PIPELINE.replace(
-            "review looked_at",
-            "review looked_at\nscreen usable: grep -qx 01 {@path}",
-        ).replace("operation finish(input: Text) -> Text", "operation finish(input: Text) -> Text @screen(usable)")
+            "review: looked_at",
+            "review: looked_at\nscreen usable:\n    command: grep -qx 01 {ARTIFACT()}",
+        ).replace(
+            'finish: (input: FILE(Text, ext: ".txt")) -> FILE(Text)',
+            'finish: (input: FILE(Text, ext: ".txt")) -> FILE(Text, screen: [usable])',
+        )
         dag = self.saved(pipeline)
         self.run_saved(dag, "--bypass-verdicts")
         last = self.root / "last"
@@ -195,9 +200,9 @@ path final: final/{sub}.txt
 
     def test_bare_relative_screen_script_invalidates_both_cached_verdicts(self):
         pipeline = PIPELINE.replace(
-            "review looked_at",
-            "review looked_at\nscreen usable: python3 decide.py {@path}",
-        ).replace("@review(looked_at)", "@screen(usable)")
+            "review: looked_at",
+            "review: looked_at\nscreen usable:\n    command: python3 decide.py {ARTIFACT()}",
+        ).replace("review: [looked_at]", "screen: [usable]")
         dag = self.saved(pipeline)
         script = self.root / "decide.py"
         record = self.root / "work/made.screens.csv"
@@ -217,13 +222,14 @@ path final: final/{sub}.txt
     def test_screen_can_reject_a_pair_held_by_review_on_the_other_port(self):
         pipeline = (
             PIPELINE.replace(
-                "review looked_at",
-                "review looked_at\nscreen usable: grep -qx 01 {@path}",
+                "review: looked_at",
+                "review: looked_at\nscreen usable:\n    command: grep -qx 01 {ARTIFACT()}",
             )
-            .replace(" -> Text @review(looked_at)", " -> Text")
+            .replace("FILE(Text, review: [looked_at])", "FILE(Text)")
             .replace(
-                "merge(first: many Text, second: many Text)",
-                "merge(first: many Text @review(looked_at), second: many Text @screen(usable))",
+                'merge: (first: MANY(FILE(Text, ext: ".txt")), second: MANY(FILE(Text, ext: ".txt")))',
+                'merge: (first: MANY(FILE(Text, ext: ".txt", review: [looked_at])), '
+                'second: MANY(FILE(Text, ext: ".txt", screen: [usable])))',
             )
         )
         dag = self.saved(pipeline)
@@ -237,8 +243,8 @@ path final: final/{sub}.txt
 
     def test_collection_arguments_cannot_name_a_different_member(self):
         pipeline = PIPELINE.replace(
-            '@join(first.sub, ",") {first.sub} {second.sub}',
-            "{first} @join(first) @list(first)",
+            '{JOIN(VALUE(first, dim: sub), separator: ",")} {VALUE(first, dim: sub)} {VALUE(second, dim: sub)}',
+            "{first} {JOIN(first)} {LIST(first)}",
         )
         dag = Path(self.saved(pipeline))
         original = dag.read_bytes()
@@ -269,13 +275,13 @@ path final: final/{sub}.txt
     def test_automatic_screen_reuses_verdict_and_accepts_a_human_override(self):
         (self.root / "data/03.txt").write_text("03\n")
         recipe = self.root / "recipe.spitin"
-        recipe.write_text(recipe.read_text() + "review publish from release.csv\n")
+        recipe.write_text(recipe.read_text() + 'review publish: "release.csv"\n')
         pipeline = (
             PIPELINE.replace(
-                "review looked_at",
-                "review looked_at\nreview publish\nscreen usable: grep -qx 01 {@path}",
+                "review: looked_at",
+                "review: looked_at\nreview: publish\nscreen usable:\n    command: grep -qx 01 {ARTIFACT()}",
             )
-            .replace("@review(looked_at)", "@review(looked_at) @screen(usable)")
+            .replace("review: [looked_at]", "review: [looked_at], screen: [usable]")
             .replace(
                 "last = finish(made)",
                 "last = finish(made @review(publish))",
@@ -309,9 +315,9 @@ path final: final/{sub}.txt
 
     def test_no_upstream_requires_the_producer_of_a_pending_screen(self):
         pipeline = PIPELINE.replace(
-            "review looked_at",
-            "review looked_at\nscreen usable: grep -qx 01 {@path}",
-        ).replace("@review(looked_at)", "@review(looked_at) @screen(usable)")
+            "review: looked_at",
+            "review: looked_at\nscreen usable:\n    command: grep -qx 01 {ARTIFACT()}",
+        ).replace("review: [looked_at]", "review: [looked_at], screen: [usable]")
         dag = self.saved(pipeline)
         (self.root / "work").mkdir()
         (self.root / "work/02.txt").write_text("02\n")
@@ -329,8 +335,8 @@ path final: final/{sub}.txt
     def test_missing_paired_input_only_blocks_a_required_member(self):
         (self.root / "extra").mkdir()
         (self.root / "extra/01.txt").write_text("01\n")
-        pipeline = "source extra : Text [sub]\npath extra: extra/{sub}.txt\n" + (
-            PIPELINE.replace("other = finish(raw)", "other = finish(extra)")
+        pipeline = 'source extra: FILE(Text, ext: ".txt", dims: [sub])\n    path: "extra/{sub}"\n' + (
+            PIPELINE.replace("product other: finish(raw)", "product other: finish(extra)")
         )
         dag = self.saved(pipeline)
         self.csv.write_text("sub,verdict\n01,pass\n02,fail\n")
@@ -349,23 +355,24 @@ path final: final/{sub}.txt
                 if (sub, ses) != ("02", "b"):
                     (self.root / f"extra/{sub}_{ses}.txt").write_text(ses + "\n")
         pipeline = (
-            "review looked_at\n"
-            "source raw : Text [sub, ses]\n"
-            "source extra : Text [sub, ses]\n"
-            "operation copy_raw(input: Text) -> Text @review(looked_at)\n"
-            "operation finish(input: Text) -> Text\n"
-            "operation merge(first: many Text, second: many Text) -> Text\n"
-            "command copy_raw: cp {input} {@output}\n"
-            "command finish: cp {input} {@output}\n"
-            'command merge: printf "%s\u005c\u005cn" {first.sub} {second.ses} > {@output}\n'
-            "made = copy_raw(raw)\n"
-            "other = finish(extra)\n"
-            "total = merge(made @vary(sub, ses), other @vary(ses, sub))\n"
-            "path raw: data/{sub}_{ses}.txt\n"
-            "path extra: extra/{sub}_{ses}.txt\n"
-            "path made: work/{sub}_{ses}.txt\n"
-            "path other: other/{sub}_{ses}.txt\n"
-            "path total: total.txt\n"
+            "review: looked_at\n"
+            'default ext: ".txt"\n'
+            'source raw: FILE(Text, ext: ".txt", dims: [sub, ses])\n'
+            '    path: "data/{sub}_{ses}"\n'
+            'source extra: FILE(Text, ext: ".txt", dims: [sub, ses])\n'
+            '    path: "extra/{sub}_{ses}"\n'
+            'operation copy_raw: (input: FILE(Text, ext: ".txt")) -> FILE(Text, review: [looked_at])\n'
+            "    command: cp {input} {output}\n"
+            'operation finish: (input: FILE(Text, ext: ".txt")) -> FILE(Text)\n'
+            "    command: cp {input} {output}\n"
+            'operation merge: (first: MANY(FILE(Text, ext: ".txt")), second: MANY(FILE(Text, ext: ".txt"))) -> FILE(Text)\n'
+            '    command: printf "%s\u005c\u005cn" {VALUE(first, dim: sub)} {VALUE(second, dim: ses)} > {output}\n'
+            "product made: copy_raw(raw)\n"
+            '    path: "work/{sub}_{ses}"\n'
+            "product other: finish(extra)\n"
+            '    path: "other/{sub}_{ses}"\n'
+            "product total: merge(made[vary: [sub, ses]], other[vary: [ses, sub]])\n"
+            '    path: "total"\n'
         )
         dag = self.saved(pipeline)
         jobs = json.loads(Path(dag).read_text())["jobs"]
@@ -382,9 +389,9 @@ path final: final/{sub}.txt
 
     def test_partial_run_does_not_screen_a_blocked_producers_old_output(self):
         pipeline = PIPELINE.replace(
-            "review looked_at",
-            "review looked_at\nscreen usable: test -s {@path}",
-        ).replace("@review(looked_at)", "@screen(usable)")
+            "review: looked_at",
+            "review: looked_at\nscreen usable:\n    command: test -s {ARTIFACT()}",
+        ).replace("review: [looked_at]", "screen: [usable]")
         dag = self.saved(pipeline)
         self.run_saved(dag)
         old = self.root / "last/02.txt"
@@ -397,19 +404,19 @@ path final: final/{sub}.txt
     def test_screen_rejection_drops_a_paired_members_blocked_producer(self):
         pipeline = (
             PIPELINE.replace(
-                "review looked_at",
-                "review looked_at\nscreen usable: grep -qx 01 {@path}",
+                "review: looked_at",
+                "review: looked_at\nscreen usable:\n    command: grep -qx 01 {ARTIFACT()}",
             )
-            .replace("@review(looked_at)", "@screen(usable)")
+            .replace("review: [looked_at]", "screen: [usable]")
             .replace(
-                "other = finish(raw)",
-                "other = finish(extra)",
+                "product other: finish(raw)",
+                "product other: finish(extra)",
             )
         )
         (self.root / "extra").mkdir()
         for sub in ("01", "02"):
             (self.root / f"extra/{sub}.txt").write_text(sub + "\n")
-        dag = self.saved("source extra : Text [sub]\npath extra: extra/{sub}.txt\n" + pipeline)
+        dag = self.saved('source extra: FILE(Text, ext: ".txt", dims: [sub])\n    path: "extra/{sub}"\n' + pipeline)
         (self.root / "extra/02.txt").unlink()
         code, _, err = call("run", dag, "--partial")
         self.assertEqual(code, 1, err)
@@ -420,15 +427,15 @@ path final: final/{sub}.txt
     def test_rejected_work_does_not_require_its_executable(self):
         pipeline = (
             PIPELINE.replace(
-                "review looked_at",
-                "review looked_at\nscreen usable: grep -qx never {@path}",
+                "review: looked_at",
+                "review: looked_at\nscreen usable:\n    command: grep -qx never {ARTIFACT()}",
             )
-            .replace("@review(looked_at)", "@screen(usable)")
+            .replace("review: [looked_at]", "screen: [usable]")
             .replace(
-                "last = finish(made)",
-                "operation rejected(input: Text) -> Text\n"
-                "command rejected: missing-screened-job-command {input} {@output}\n"
-                "last = rejected(made)",
+                "product last: finish(made)",
+                'operation rejected: (input: FILE(Text, ext: ".txt")) -> FILE(Text)\n'
+                "    command: missing-screened-job-command {input} {output}\n"
+                "product last: rejected(made)",
             )
         )
         dag = self.saved(pipeline)
@@ -439,7 +446,10 @@ path final: final/{sub}.txt
     def test_reuse_distinguishes_two_different_members_with_identical_bytes(self):
         for sub in ("01", "02"):
             (self.root / f"data/{sub}.txt").write_text("same\n")
-        pipeline = PIPELINE.replace('@join(first.sub, ",") {first.sub} {second.sub}', "{first}")
+        pipeline = PIPELINE.replace(
+            '{JOIN(VALUE(first, dim: sub), separator: ",")} {VALUE(first, dim: sub)} {VALUE(second, dim: sub)}',
+            "{first}",
+        )
         dag = self.saved(pipeline)
         for accepted, rejected in (("01", "02"), ("02", "01")):
             self.csv.write_text(f"sub,verdict\n{accepted},pass\n{rejected},fail\n")
@@ -449,13 +459,14 @@ path final: final/{sub}.txt
     def test_review_chain_can_run_ahead_in_one_invocation(self):
         def step(index):
             prior = "raw" if index == 1 else f"p{index - 1}"
-            return f"p{index} = gated({prior})\npath p{index}: p{index}/{{sub}}.txt\n"
+            return f'product p{index}: gated({prior})\n    path: "p{index}/{{sub}}"\n'
 
-        pipeline = """review looked_at
-source raw : Text [sub]
-operation gated(input: Text) -> Text @review(looked_at)
-command gated: cp {input} {@output}
-path raw: data/{sub}.txt
+        pipeline = """review: looked_at
+default ext: ".txt"
+source raw: FILE(Text, ext: ".txt", dims: [sub])
+    path: "data/{sub}"
+operation gated: (input: FILE(Text, ext: ".txt")) -> FILE(Text, review: [looked_at])
+    command: cp {input} {output}
 """ + "".join(step(index) for index in range(1, 7))
         dag = self.saved(pipeline)
         self.run_saved(dag, "--bypass-verdicts")
@@ -495,8 +506,9 @@ path other: other/{sub}.txt
     def test_screen_launch_failure_fails_execution(self):
         dag = self.saved(
             PIPELINE.replace(
-                "review looked_at", "review looked_at\nscreen usable: missing-screen-command {@path}"
-            ).replace("@review(looked_at)", "@screen(usable)")
+                "review: looked_at",
+                "review: looked_at\nscreen usable:\n    command: missing-screen-command {ARTIFACT()}",
+            ).replace("review: [looked_at]", "screen: [usable]")
         )
         code, _, err = call("run", dag)
         self.assertEqual(code, 1, err)
@@ -505,10 +517,10 @@ path other: other/{sub}.txt
         self.assertFalse((self.root / "total.txt").exists())
 
     def test_a_signal_is_an_execution_failure_rather_than_a_verdict(self):
-        declaration = "screen usable: python3 -c 'import os, signal; os.kill(os.getpid(), signal.SIGTERM)' {@path}"
+        declaration = "screen usable:\n    command: python3 -c 'import os, signal; os.kill(os.getpid(), signal.SIGTERM)' {ARTIFACT()}"
         dag = self.saved(
-            PIPELINE.replace("review looked_at", f"review looked_at\n{declaration}").replace(
-                "@review(looked_at)", "@screen(usable)"
+            PIPELINE.replace("review: looked_at", f"review: looked_at\n{declaration}").replace(
+                "review: [looked_at]", "screen: [usable]"
             )
         )
         code, _, err = call("run", dag)
@@ -518,9 +530,9 @@ path other: other/{sub}.txt
 
     def test_runtime_screens_fail_closed_on_slurm(self):
         dag = self.saved(
-            PIPELINE.replace("review looked_at", "review looked_at\nscreen usable: test -s {@path}").replace(
-                "@review(looked_at)", "@screen(usable)"
-            )
+            PIPELINE.replace(
+                "review: looked_at", "review: looked_at\nscreen usable:\n    command: test -s {ARTIFACT()}"
+            ).replace("review: [looked_at]", "screen: [usable]")
         )
         code, _, err = call("run", dag, "--executor", "slurm")
         self.assertEqual(code, 2)
@@ -528,8 +540,10 @@ path other: other/{sub}.txt
         self.assertFalse((self.root / "work/01.txt").exists())
 
     def test_bypass_still_runs_artifact_checks(self):
-        pipeline = PIPELINE.replace("review looked_at", "review looked_at\ncheck sound: test ! -s {@path}")
-        dag = self.saved(pipeline.replace("@review(looked_at)", "@review(looked_at) @check(sound)"))
+        pipeline = PIPELINE.replace(
+            "review: looked_at", "review: looked_at\ncheck sound:\n    command: test ! -s {ARTIFACT()}"
+        )
+        dag = self.saved(pipeline.replace("review: [looked_at]", "review: [looked_at], check: [sound]"))
         code, _, err = call("run", dag, "--bypass-verdicts")
         self.assertEqual(code, 1, err)
         self.assertIn("check sound", err)

@@ -1,13 +1,15 @@
-source shard : Lines [group, part]
+source shard: FILE(Lines, ext: ".txt", dims: [group, part])
+    path: "input/{group}/{part}"
 
-default entities: {@key}={@value} separated "_"
-default path: output/{@product}/{@entities}.txt
-path shard: input/{group}/{part}.txt
+default entities: ENTITY_FORMAT(assignment: "=", separator: "_")
+default path: "output/{PRODUCT()}/{ENTITIES()}"
+default ext: ".txt"
 
-operation sort_lines(input: Lines) -> Lines
-command sort_lines: sort -u -o {@output} {input}
-sorted = sort_lines(shard)
+operation sort_lines: (input: FILE(Lines, ext: ".txt")) -> FILE(Lines)
+    command: sort -u -o {output} {input}
 
-operation merge(items: many Lines) -> Lines
-command merge: sort -m -u -o {@output} {items}
-merged = merge(sorted @vary(part))
+operation merge: (items: MANY(FILE(Lines, ext: ".txt"))) -> FILE(Lines)
+    command: sort -m -u -o {output} {items}
+
+product sorted: sort_lines(shard)
+product merged: merge(sorted[vary: [part]])

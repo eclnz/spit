@@ -89,6 +89,36 @@ let command_json (arguments, stdin, stdout) =
       ("stdout", option str stdout);
     ]
 
+let screen_record checked (product : product) =
+  let fallback = product.path_name ^ ".screens.csv" in
+  let stage = String.concat "/" product.stage in
+  let varies = function
+    | Pattern_value { value = Dimension_name _ | Entity_names | Artifact_property _; _ } -> true
+    | _ -> false
+  in
+  let has_stage = function Pattern_value { value = Stage_name; _ } -> true | _ -> false in
+  let folder path =
+    match String.rindex_opt path '/' with
+    | Some i -> String.sub path 0 i ^ "/" ^ fallback
+    | None -> fallback
+  in
+  let rec walk path = function
+    | [] -> if String.ends_with ~suffix:"/" path then path ^ fallback else path ^ ".screens.csv"
+    | Pattern_text text :: rest -> walk (path ^ text.value) rest
+    | Pattern_value { value = Product_name; _ } :: rest -> walk (path ^ product.path_name) rest
+    | Pattern_value { value = Stage_name; _ } :: rest -> walk (path ^ stage) rest
+    | Pattern_optional inner :: rest
+      when (not (List.exists varies inner)) && (stage <> "" || not (List.exists has_stage inner)) ->
+        walk path (inner @ rest)
+    | Pattern_optional _ :: rest -> walk path rest
+    | _ :: _ -> folder path
+  in
+  if Path_check.is_source checked product then fallback
+  else
+    match Path_check.rule checked product with
+    | None -> fallback
+    | Some prepared -> walk "" prepared.pattern.segments
+
 let job_json with_ids resolved paths dependents (job : job) commands verify checks screens tools =
   let step = resolved.checked.steps.(job.step) in
   let params = Array.of_list step.operation.params
@@ -379,7 +409,7 @@ let write ?(tools = []) ?(reviews = []) ?(removed = []) resolved paths ~root ~ou
   let* screen_records =
     read_list
       (fun (product : product) ->
-        let record = "screens/" ^ product.path_name ^ ".csv" in
+        let record = screen_record resolved.checked product in
         match Array.find_index (( = ) record) paths with
         | Some index ->
             let first = (Data.product resolved.checked resolved.artifacts.(index).product).name in

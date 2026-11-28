@@ -1,3 +1,0 @@
-tools:
-    awk: IDENTITY("system-awk")
-    python: PROBE(["python3", "--version"])

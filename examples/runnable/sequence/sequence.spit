@@ -1,13 +1,17 @@
-source list : Lines [plot]
-path list: input/{plot}.txt
+source list: FILE(Lines, ext: ".txt", dims: [plot])
+    path: "input/{plot}"
 
-default entities: {@key}={@value} separated "_"
-default path: output/{@product}/{@entities}
+default entities: ENTITY_FORMAT(assignment: "=", separator: "_")
+default path: "output/{PRODUCT()}/{ENTITIES()}"
 
 # Two tools, one after the other, in one job: sort writes the sorted list,
 # then uniq reads it and prints how often each line comes on its stdout.
-operation tally(list: Lines) -> (sorted: Lines .txt, counts: Counts .txt)
-command tally:
-    sort -o {sorted} {list}
-    uniq -c {sorted} > {counts}
-sorted, counts = tally(list)
+operation tally: (list: FILE(Lines, ext: ".txt")) -> (
+    sorted: FILE(Lines, ext: ".txt"),
+    counts: FILE(Counts, ext: ".txt"),
+)
+    command:
+        sort -o {sorted} {list}
+        uniq -c {sorted} > {counts}
+
+product sorted, counts: tally(list)

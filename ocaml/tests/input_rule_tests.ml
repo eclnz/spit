@@ -469,7 +469,7 @@ let tests =
             at "jobs.0.screens.0.screen" "\"positive\"";
             at "jobs.0.screens.0.product_scope" "true";
             at "jobs.0.screens.0.command.3" "[{\"path\":\"out/copied/site=a\"}]";
-            at "screen_records" "{\"copied\":\"screens/copied.csv\"}";
+            at "screen_records" "{\"copied\":\"out/copied.screens.csv\"}";
           ] );
       ];
     test ~sources:[] ~datasets:[] ~files:[ "in/a.txt" ] ~texts:[]
@@ -490,7 +490,7 @@ let tests =
           [
             at "jobs.0.screens.0.when" "\"before\"";
             at "jobs.0.screens.0.product_scope" "false";
-            at "screen_records" "{\"count\":\"screens/count.csv\"}";
+            at "screen_records" "{\"count\":\"count.screens.csv\"}";
           ] );
       ];
     test ~sources:[] ~datasets:[] ~files:[] ~texts:[] "an_unknown_screen_is_an_error"

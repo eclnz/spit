@@ -1,4 +1,4 @@
-pipeline collections.spit
-root .
-output output
-tools from runtime.spitenv
+pipeline: "collections.spit"
+root: "."
+output: "output"
+tools: "runtime.spitenv"

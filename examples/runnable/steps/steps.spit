@@ -1,14 +1,16 @@
-source note : Lines [name]
+source note: FILE(Lines, ext: ".txt", dims: [name])
+    path: "input/{name}"
 
-default entities: {@key}={@value} separated "_"
-default path: output/{@product}/{@entities}.txt
-path note: input/{name}.txt
+default entities: ENTITY_FORMAT(assignment: "=", separator: "_")
+default path: "output/{PRODUCT()}/{ENTITIES()}"
+default ext: ".txt"
 
-operation sort_lines(input: Lines) -> Lines
-command sort_lines: sort -u -o {@output} {input}
+operation sort_lines: (input: FILE(Lines, ext: ".txt")) -> FILE(Lines)
+    command: sort -u -o {output} {input}
 
-operation tidy(input: Lines) -> (result: Lines):
-    cleaned = sort_lines(input)
-    result = sort_lines(cleaned)
+operation tidy: (input: FILE(Lines, ext: ".txt")) -> (result: FILE(Lines))
+    steps:
+        product cleaned: sort_lines(input)
+        product result: sort_lines(cleaned)
 
-tidied = tidy(note)
+product tidied: tidy(note)

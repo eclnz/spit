@@ -1,2 +1,2 @@
-pipeline notes.spit
-root .
+pipeline: "notes.spit"
+root: "."

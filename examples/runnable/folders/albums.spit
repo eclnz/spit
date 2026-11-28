@@ -1,13 +1,14 @@
-source trip : Notes / [trip]
-path trip: input/{trip}
+source trip: FOLDER(Notes, dims: [trip])
+    path: "input/{trip}"
 
-default entities: {@key}={@value} separated "_"
-default path: output/{@product}/{@entities}
+default entities: ENTITY_FORMAT(assignment: "=", separator: "_")
+default path: "output/{PRODUCT()}/{ENTITIES()}"
 
-operation copy(notes: Notes) -> Album /
-command copy: cp -R {notes}/. {@output}
-album = copy(trip)
+operation copy: (notes: FOLDER(Notes)) -> FOLDER(Album)
+    command: cp -R {notes}/. {output}
 
-operation pack(album: Album) -> Archive .tar
-command pack: tar -cf {@output} -C {album} .
-archive = pack(album)
+operation pack: (album: FOLDER(Album)) -> FILE(Archive, ext: ".tar")
+    command: tar -cf {output} -C {album} .
+
+product album: copy(trip)
+product archive: pack(album)

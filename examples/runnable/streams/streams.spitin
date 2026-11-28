@@ -1,2 +1,2 @@
-pipeline streams.spit
-root .
+pipeline: "streams.spit"
+root: "."

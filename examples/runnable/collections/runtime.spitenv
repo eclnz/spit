@@ -1,2 +1,2 @@
 tools:
-    python: probe python3 --version
+    python: PROBE(["python3", "--version"])

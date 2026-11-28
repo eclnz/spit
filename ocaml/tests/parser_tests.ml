@@ -282,17 +282,25 @@ let () =
       test_file_kinds;
       test_scale;
     ];
-  let folder = Filename.concat Sys.argv.(1) "d15-weather" in
+  let weather = Sys.argv.(1) in
   Array.iter
-    (fun name ->
-      let kind =
-        match Filename.extension name with
-        | ".spitin" -> Schema.Recipe
-        | ".spitenv" -> Environment
-        | _ -> Pipeline
-      in
-      ignore (valid ~kind (read_file (Filename.concat folder name))))
-    (Sys.readdir folder);
+    (fun folder ->
+      let folder = Filename.concat weather folder in
+      if Sys.is_directory folder then
+        Array.iter
+          (fun name ->
+            let kind =
+              match Filename.extension name with
+              | ".spitin" -> Some Schema.Recipe
+              | ".spitenv" -> Some Environment
+              | ".spit" -> Some Pipeline
+              | _ -> None
+            in
+            Option.iter
+              (fun kind -> ignore (valid ~kind (read_file (Filename.concat folder name))))
+              kind)
+          (Sys.readdir folder))
+    (Sys.readdir weather);
   print_endline
     "Parser checks passed: grammar, schemas, locations, recovery, shell payloads, weather examples \
      and scale."

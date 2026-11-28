@@ -1,2 +1,2 @@
-pipeline checked_copy.spit
-root .
+pipeline: "checked_copy.spit"
+root: "."

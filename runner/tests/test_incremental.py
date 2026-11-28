@@ -13,28 +13,30 @@ from pathlib import Path
 SPIT = os.environ.get("SPIT") or shutil.which("spit")
 
 PIPELINE = """\
-default entities: {@key}={@value} separated "_"
-default path: out/{@product}/{@entities}.txt
+default entities: ENTITY_FORMAT(assignment: "=", separator: "_")
+default path: "out/{PRODUCT()}/{ENTITIES()}"
+default ext: ".txt"
 
-check nonempty: test -s {@path}
+check nonempty:
+    command: test -s {ARTIFACT()}
 
-source raw : Lines [sub]
-path raw: input/{sub}.txt
+source raw: FILE(Lines, ext: ".txt", dims: [sub])
+    path: "input/{sub}"
 
-operation sort_lines(input: Lines) -> Lines @check(nonempty)
-command sort_lines: sort -u -o {@output} {input}
-resources sort_lines: cores=1
+operation sort_lines: (input: FILE(Lines, ext: ".txt")) -> FILE(Lines, check: [nonempty])
+    command: sort -u -o {output} {input}
+    cores: 1
 
-operation tally_lines(input: Lines) -> Lines
-command tally_lines: uniq -c {input} {@output}
+operation tally_lines: (input: FILE(Lines, ext: ".txt")) -> FILE(Lines)
+    command: uniq -c {input} {output}
 
-operation merge(items: many Lines) -> Lines
-command merge: sort -m -o {@output} {items}
+operation merge: (items: MANY(FILE(Lines, ext: ".txt"))) -> FILE(Lines)
+    command: sort -m -o {output} {items}
 
-sorted = sort_lines(raw)
-tally = tally_lines(sorted)
-path merged: out/merged.txt
-merged = merge(sorted @vary(sub))
+product sorted: sort_lines(raw)
+product tally: tally_lines(sorted)
+product merged: merge(sorted[vary: [sub]])
+    path: "out/merged"
 """
 
 
@@ -55,7 +57,7 @@ class IncrementalTests(unittest.TestCase):
         (self.root / "input/s1.txt").write_text("b\na\nb\n")
         (self.root / "input/s2.txt").write_text("z\ny\nz\n")
         (self.root / "p.spit").write_text(PIPELINE)
-        (self.root / "p.spitin").write_text("pipeline p.spit\nroot .\n")
+        (self.root / "p.spitin").write_text('pipeline: "p.spit"\nroot: "."\n')
         self.compile()
         result = spit_bash(self.root, "run")
         self.assertIn("0 failed", result.stdout + result.stderr)
@@ -88,33 +90,30 @@ class IncrementalTests(unittest.TestCase):
         self.assertReruns({"skip": 5}, 0)
 
     def test_wrapping_a_step_in_a_stage_whose_name_is_not_in_the_path(self):
-        self.edit("sorted = sort_lines(raw)", "stage first:\n    sorted = sort_lines(raw)\n")
+        self.edit("product sorted: sort_lines(raw)", "stage first:\n    product sorted: sort_lines(raw)\n")
         self.assertReruns({"skip": 5}, 0)
 
     def test_reordering_steps(self):
-        self.edit("tally = tally_lines(sorted)\n", "")
-        self.edit(
-            "merged = merge(sorted @vary(sub))\n", "merged = merge(sorted @vary(sub))\ntally = tally_lines(sorted)\n"
-        )
+        self.edit("product tally: tally_lines(sorted)\n", "")
+        self.edit('    path: "out/merged"\n', '    path: "out/merged"\nproduct tally: tally_lines(sorted)\n')
         self.assertReruns({"skip": 5}, 0)
 
     def test_renaming_an_operation(self):
         self.edit("operation tally_lines", "operation count")
-        self.edit("command tally_lines", "command count")
-        self.edit("= tally_lines(", "= count(")
+        self.edit(": tally_lines(", ": count(")
         self.assertReruns({"skip": 5}, 0)
 
     def test_renaming_a_parameter(self):
-        self.edit("tally_lines(input: Lines)", "tally_lines(x: Lines)")
+        self.edit("tally_lines: (input:", "tally_lines: (x:")
         self.edit("uniq -c {input}", "uniq -c {x}")
         self.assertReruns({"skip": 5}, 0)
 
     def test_changing_resources(self):
-        self.edit("cores=1", "cores=2")
+        self.edit("cores: 1", "cores: 2")
         self.assertReruns({"skip": 5}, 0)
 
     def test_whitespace_in_a_command(self):
-        self.edit("sort -u -o {@output} {input}", "sort  -u  -o {@output}  {input}")
+        self.edit("sort -u -o {output} {input}", "sort  -u  -o {output}  {input}")
         self.assertReruns({"skip": 5}, 0)
 
     def test_touching_a_source(self):
@@ -123,13 +122,13 @@ class IncrementalTests(unittest.TestCase):
         self.assertReruns({"skip": 5}, 0)
 
     def test_changed_paths_rerun_without_move_files(self):
-        self.edit("out/{@product}", "res/{@product}")
-        self.edit("out/merged.txt", "res/merged.txt")
+        self.edit('"out/{PRODUCT()}', '"res/{PRODUCT()}')
+        self.edit('"out/merged"', '"res/merged"')
         self.assertReruns({"run": 5}, 5)
 
     def test_changed_paths_are_reused_with_move_files(self):
-        self.edit("out/{@product}", "res/{@product}")
-        self.edit("out/merged.txt", "res/merged.txt")
+        self.edit('"out/{PRODUCT()}', '"res/{PRODUCT()}')
+        self.edit('"out/merged"', '"res/merged"')
         self.assertReruns({"place": 5}, 0, "--move-files")
         self.assertTrue((self.root / "res/merged.txt").exists())
         self.assertFalse((self.root / "out/merged.txt").exists())
@@ -145,7 +144,7 @@ class IncrementalTests(unittest.TestCase):
         self.assertReruns({"run": 2, "maybe": 3}, 5)
 
     def test_a_command_with_the_same_output_stops_the_rerun_at_the_job(self):
-        self.edit("sort -u -o {@output} {input}", "sort -o {@output} -u {input}")
+        self.edit("sort -u -o {output} {input}", "sort -o {output} -u {input}")
         self.assertReruns({"run": 2, "maybe": 3}, 2)
 
     def test_a_changed_command_in_the_last_step(self):
@@ -153,37 +152,37 @@ class IncrementalTests(unittest.TestCase):
         self.assertReruns({"run": 1, "skip": 4}, 1)
 
     def test_a_new_step_leaves_the_others(self):
-        self.edit("merged = merge(", "again = tally_lines(sorted)\nmerged = merge(")
+        self.edit("product merged: merge(", "product again: tally_lines(sorted)\nproduct merged: merge(")
         self.assertReruns({"run": 2, "skip": 5}, 2)
 
     def test_a_step_inserted_between_two_reruns_what_follows(self):
         self.edit(
-            "tally = tally_lines(sorted)",
-            "operation keep(input: Lines) -> Lines\ncommand keep: cp {input} {@output}\n"
-            "filtered = keep(sorted)\ntally = tally_lines(filtered)",
+            "product tally: tally_lines(sorted)",
+            'operation keep: (input: FILE(Lines, ext: ".txt")) -> FILE(Lines)\n    command: cp {input} {output}\n'
+            "product filtered: keep(sorted)\nproduct tally: tally_lines(filtered)",
         )
         statuses, done = self.outcome()
         self.assertEqual(statuses["run"], 4)
         self.assertEqual(done, 4)
 
     def test_a_removed_step_leaves_the_rest_current(self):
-        self.edit("tally = tally_lines(sorted)\n", "")
+        self.edit("product tally: tally_lines(sorted)\n", "")
         self.assertReruns({"skip": 3}, 0)
 
     def test_a_new_check_only_checks(self):
         self.edit(
-            "operation tally_lines(input: Lines) -> Lines",
-            "operation tally_lines(input: Lines) -> Lines @check(nonempty)",
+            'tally_lines: (input: FILE(Lines, ext: ".txt")) -> FILE(Lines)',
+            'tally_lines: (input: FILE(Lines, ext: ".txt")) -> FILE(Lines, check: [nonempty])',
         )
         self.assertReruns({"check": 2, "skip": 3}, 0)
 
     def test_a_changed_check_only_checks(self):
-        self.edit("test -s {@path}", "test -f {@path}")
+        self.edit("test -s {ARTIFACT()}", "test -f {ARTIFACT()}")
         self.assertReruns({"check": 2, "skip": 3}, 0)
 
     def test_moving_checked_files_does_not_check_again(self):
-        self.edit("out/{@product}", "res/{@product}")
-        self.edit("out/merged.txt", "res/merged.txt")
+        self.edit('"out/{PRODUCT()}', '"res/{PRODUCT()}')
+        self.edit('"out/merged"', '"res/merged"')
         self.assertReruns({"place": 5}, 0, "--move-files")
 
     def test_a_changed_source(self):
@@ -246,17 +245,17 @@ class IncrementalTests(unittest.TestCase):
         )
 
     def test_a_plan_names_an_operation_whose_command_changed(self):
-        self.edit("command tally_lines: uniq -c", "command tally_lines: uniq -ci")
+        self.edit("command: uniq -c", "command: uniq -ci")
         self.assertEqual(self.changes(), "since the last run: tally_lines: command changed (2 jobs)")
 
     def test_renaming_a_product_reuses_its_outputs_with_move_files(self):
-        self.edit("tally = ", "counts = ")
+        self.edit("product tally:", "product counts:")
         self.assertReruns({"place": 2, "skip": 3}, 0, "--move-files")
 
     def test_renaming_a_dimension_reuses_its_outputs_with_move_files(self):
-        self.edit("[sub]", "[id]")
+        self.edit("dims: [sub]", "dims: [id]")
         self.edit("input/{sub}", "input/{id}")
-        self.edit("@vary(sub)", "@vary(id)")
+        self.edit("vary: [sub]", "vary: [id]")
         self.assertReruns({"place": 4, "skip": 1}, 0, "--move-files")
 
     def test_renaming_a_dimension_moves_jobs_whose_inputs_hold_the_same_bytes(self):
@@ -266,9 +265,9 @@ class IncrementalTests(unittest.TestCase):
             (self.root / f"input/{name}.txt").write_text(text)
         self.compile()
         self.assertIn("0 failed", spit_bash(self.root, "run").stderr)
-        self.edit("[sub]", "[id]")
+        self.edit("dims: [sub]", "dims: [id]")
         self.edit("input/{sub}", "input/{id}")
-        self.edit("@vary(sub)", "@vary(id)")
+        self.edit("vary: [sub]", "vary: [id]")
         self.assertReruns({"place": 6, "skip": 1}, 0, "--move-files")
         for name in ("9", "10", "11"):
             self.assertFalse((self.root / f"out/tally/sub={name}.txt").exists())
@@ -276,7 +275,6 @@ class IncrementalTests(unittest.TestCase):
 
     def test_renaming_a_source_family_reuses_its_outputs_with_move_files(self):
         self.edit("source raw", "source scans")
-        self.edit("path raw:", "path scans:")
         self.edit("sort_lines(raw)", "sort_lines(scans)")
         self.assertReruns({"skip": 5}, 0, "--move-files")
 
@@ -286,17 +284,17 @@ class IncrementalTests(unittest.TestCase):
         self.assertReruns({"place": 4, "skip": 1}, 0, "--move-files")
 
     def test_a_renamed_product_whose_input_changed_is_not_reused(self):
-        self.edit("tally = ", "counts = ")
+        self.edit("product tally:", "product counts:")
         (self.root / "input/s1.txt").write_text("q\nq\nw\n")
         statuses, done = self.outcome("--move-files")
         self.assertEqual(done, 3)
 
     def test_a_renamed_product_without_move_files_reruns_only_it(self):
-        self.edit("tally = ", "counts = ")
+        self.edit("product tally:", "product counts:")
         self.assertReruns({"run": 2, "skip": 3}, 2)
 
     def test_a_new_layout_without_move_files_says_moving_would_rerun_nothing(self):
-        self.edit("default path: out/{@product}/{@entities}.txt", "default path: results/{@product}/{@entities}.txt")
+        self.edit('default path: "out/', 'default path: "results/')
         self.compile()
         plan = spit_bash(self.root, "plan")
         self.assertIn(

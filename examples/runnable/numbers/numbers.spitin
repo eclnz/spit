@@ -1,2 +1,2 @@
-pipeline numbers.spit
-root .
+pipeline: "numbers.spit"
+root: "."

@@ -1,2 +1,2 @@
-pipeline albums.spit
-root .
+pipeline: "albums.spit"
+root: "."

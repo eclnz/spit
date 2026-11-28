@@ -1,2 +1,2 @@
-pipeline steps.spit
-root .
+pipeline: "steps.spit"
+root: "."

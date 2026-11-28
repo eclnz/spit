@@ -1,10 +1,12 @@
-source text : Lines [part]
+source text: FILE(Lines, ext: ".txt", dims: [part])
+    path: "input/{part}"
 
-default entities: {@key}={@value} separated "_"
-default path: output/{@product}/{@entities}.txt
-path text: input/{part}.txt
+default entities: ENTITY_FORMAT(assignment: "=", separator: "_")
+default path: "output/{PRODUCT()}/{ENTITIES()}"
+default ext: ".txt"
 
-operation copy(input: Lines) -> Lines
-verify copy: test -s {input}
-command copy: cp {input} {@output}
-copied = copy(text)
+operation copy: (input: FILE(Lines, ext: ".txt")) -> FILE(Lines)
+    verify: test -s {input}
+    command: cp {input} {output}
+
+product copied: copy(text)

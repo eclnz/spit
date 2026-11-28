@@ -1,12 +1,16 @@
-check nonempty: test -s {@path}
-check contains(word): grep -q {word} {@path}
+check nonempty:
+    command: test -s {ARTIFACT()}
+check contains: (word)
+    command: grep -q {word} {ARTIFACT()}
 
-source note : Text [day] @check(nonempty)
+source note: FILE(Text, ext: ".txt", dims: [day], check: [nonempty])
+    path: "input/{day}"
 
-default entities: {@key}={@value} separated "_"
-default path: output/{@product}/{@entities}.txt
-path note: input/{day}.txt
+default entities: ENTITY_FORMAT(assignment: "=", separator: "_")
+default path: "output/{PRODUCT()}/{ENTITIES()}"
+default ext: ".txt"
 
-operation copy(note: Text) -> Text @check(contains(today))
-command copy: cp {note} {@output}
-copied = copy(note)
+operation copy: (note: FILE(Text, ext: ".txt")) -> FILE(Text, check: [contains("today")])
+    command: cp {note} {output}
+
+product copied: copy(note)

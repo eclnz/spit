@@ -168,14 +168,30 @@ let expand context = function
   | Function ("list", [ port ]) -> collection context "list" port ","
   | Function ("join", [ port; separator ]) -> collection context "join" port separator
   | Function ("join_values", [ port; dim; separator ]) ->
-      let* values, _ = dimension context port dim in
-      let text = function
-        | Json.Text t -> t
-        | Json.Object fields -> (
-            match List.assoc_opt "member" fields with Some (Json.Text t) -> t | _ -> "")
-        | _ -> ""
+      let* index, ids = input context port in
+      let resolved = context.resolved in
+      let symbol = intern resolved.checked.symbols dim in
+      let+ values =
+        read_list
+          (fun id ->
+            match
+              Array.find_opt (fun (d, _) -> d = symbol) (Data.artifact resolved id).entities
+            with
+            | Some (_, v) -> Ok (Json.Text (symbol_text resolved.checked.symbols v))
+            | None -> error (Problem.Projection_missing port))
+          (Array.to_list ids)
       in
-      Ok ([ [ Json.Text (String.concat separator (List.map text (List.concat values))) ] ], false)
+      ( [
+          [
+            Json.Object
+              [
+                ("join_values", Json.List values);
+                ("separator", Json.Text separator);
+                ("port", Json.Number index);
+              ];
+          ];
+        ],
+        false )
   | Function ("scalar", name :: options) -> scalar context name options
   | Function _ -> error Problem.Function_unknown
   | Builtin name -> error (Problem.Builtin_unknown name)

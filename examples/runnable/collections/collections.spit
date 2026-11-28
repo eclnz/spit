@@ -1,19 +1,21 @@
-source raw: Text [n]
-path raw: input/{n}.txt
-source script: Script .py here
-path script: bundle.py
+source raw: FILE(Text, ext: ".txt", dims: [n])
+    path: "input/{n}"
+source script: FILE(Script, ext: ".py", under: "pipeline")
+    path: "bundle"
 
-tool python
-operation joined(xs: many Text, script: Script) -> Bundle .json
-uses joined: python
-anchored joined
-command joined: python3 {script} joined @join(xs) {@output}
-joined_result = joined(raw @vary(n), script)
-path joined_result: joined.json
+tool: python
 
-operation listed(xs: many Text, script: Script) -> Bundle .json
-uses listed: python
-anchored listed
-command listed: python3 {script} listed @list(xs) {@output}
-listed_result = listed(raw @vary(n), script)
-path listed_result: listed.json
+operation joined: (xs: MANY(FILE(Text, ext: ".txt")), script: FILE(Script, ext: ".py")) -> FILE(Bundle, ext: ".json")
+    uses: [python]
+    anchored: true
+    command: python3 {script} joined {JOIN(xs)} {output}
+
+operation listed: (xs: MANY(FILE(Text, ext: ".txt")), script: FILE(Script, ext: ".py")) -> FILE(Bundle, ext: ".json")
+    uses: [python]
+    anchored: true
+    command: python3 {script} listed {LIST(xs)} {output}
+
+product joined_result: joined(raw[vary: [n]], script)
+    path: "joined"
+product listed_result: listed(raw[vary: [n]], script)
+    path: "listed"

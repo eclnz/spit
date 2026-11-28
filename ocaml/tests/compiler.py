@@ -26,17 +26,10 @@ def run(*arguments, success=True):
 with tempfile.TemporaryDirectory(prefix="spit-weather-") as temporary:
     weather = Path(temporary) / "weather"
     shutil.copytree(repository / "examples/runnable/weather", weather)
-    examples = repository / "ocaml/examples/d15-weather"
-    shutil.copyfile(examples / "stats.spit", weather / "shared/stats.spit")
-    shutil.copyfile(examples / "network.spitenv", weather / "shared/network.spitenv")
     for name, count in [("v1_means", 16), ("v2_checked", 24), ("v3_scenarios", 56), ("v4_survey", 16)]:
         folder = weather / name
         pipeline = folder / f"{name}.spit"
-        pipeline.write_text((examples / f"{name}.spit").read_text().replace('"stats.spit"', '"../shared/stats.spit"'))
         recipe = folder / f"{name}.spitin"
-        recipe.write_text(
-            (examples / f"{name}.spitin").read_text().replace('"network.spitenv"', '"../shared/network.spitenv"')
-        )
         run("check", pipeline)
         original = run("dag", recipe).stdout
         document = json.loads(original)

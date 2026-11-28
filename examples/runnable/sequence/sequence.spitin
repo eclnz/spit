@@ -1,2 +1,2 @@
-pipeline sequence.spit
-root .
+pipeline: "sequence.spit"
+root: "."
