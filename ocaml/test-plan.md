@@ -2,7 +2,7 @@
 
 The Rust compiler's tests were removed with it in `ec567af5`. They tested library types (`parse_fixture`, `ResolvedDag`, `Diagnostic`) and the old syntax, so none port as code. This plan lists each one, 917 in all, with what to do with the behaviour it pinned down. Read any of them with `git show dev:tests/<file>.rs` or `git show dev:src/<file>.rs`.
 
-The runner's tests in `runner/tests` and the usability answer keys stay as they are: they use SPIT only as a program and are the acceptance gate for #422. They are not listed here.
+The runner's tests in `runner/tests` remain acceptance tests. The user excludes converting the archived usability scenarios: their old syntax is not an acceptance gate for this work. They are not listed here.
 
 ## Form of the new tests
 
@@ -37,7 +37,7 @@ A heading gives a file's action; a test whose action differs says so after its n
 
 Settled before porting, and applied to the lists below:
 
-- **The editor contract is dropped.** `check --json`, `--stdin`, `--hovers`, UTF-16 columns, diagnostic codes and the `keywords` table are not carried over, with their tests. `dag --json`, which writes the `.spitdag`, stays. spit-vscode loses its diagnostics and hovers until #423 defines what replaces them, and #423 stays a merge blocker.
+- **The editor contract is dropped.** `check --json`, `--stdin`, `--hovers`, UTF-16 columns, diagnostic codes and the `keywords` table are not carried over, with their tests. `dag --json`, which writes the `.spitdag`, stays. spit-vscode loses its diagnostics and hovers until #423 defines what replaces them, and editor integration is excluded by the user; #423 is not a merge blocker.
 - **`artifacts --by-target` stays; `dag --tree` goes.** The by-target trace is the guide's step for finding what a missing file holds up. The text topology renderer and its layout tests are dropped.
 - **The `.spitout` goes, both reading and writing** ([#418](https://github.com/eclnz/spit/issues/418)). Tests whose subject is the file, its round trip or its equivalence with a recipe are dropped. Tests that write an inventory only as a way to give a case its sources move to whatever #418 settles for hand-written records: records in a recipe, or folders of empty files. The OCaml compiler's own `dag pipeline.spit inventory.spitout` form and the cases in `ocaml/tests/compiler.py` that use it go the same way. #418 also leaves open whether `spit inputs` stays as a report.
 - **Blob ids stay.** The runner reads `pipeline_files` and their git blob ids to tell when a pipeline changed (`changed_pipeline_files` in `runner/src/spit_bash/load.py`), and this branch keeps the version-18 contract. The OCaml writer emits an empty `pipeline_files` today, which is a parity gap.

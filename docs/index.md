@@ -18,7 +18,6 @@ The guide follows one pipeline from its first run to its upkeep. Read it in orde
 | Run a plan, rerun only what changed, and manage its files | [Runs](guide/runs.md) |
 | Run examples that use every feature | [The weather family](guide/weather.md) |
 | Fix an error or find out why a job reran | [Troubleshooting](guide/troubleshooting.md) |
-| See types, paths and path hints as you write | [The editor](guide/editor.md) |
 | Look up a term, a clause or a command | [Glossary and cheat sheet](guide/glossary.md) |
 
 ## The manuals

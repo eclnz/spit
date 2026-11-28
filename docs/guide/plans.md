@@ -42,7 +42,6 @@ Pipeline valid.
 
 The lines are an excerpt. The recipe's source paths replace the first two when you check the recipe instead.
 
-`spit check --json --hovers` returns structured diagnostics, path hints and hover text, which is how the [editor](editor.md) shows inferred types, producers and paths on hover. Add `--stdin` to check unsaved text while keeping the file's path, so imports still resolve.
 
 ## Pipeline topology
 

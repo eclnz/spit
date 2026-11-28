@@ -5,6 +5,7 @@ let () =
       ("matching", Matching_tests.tests);
       ("collections", Collection_tests.tests);
       ("output", Output_tests.tests);
+      ("provenance", Provenance_tests.tests);
       ("shapes", Shape_tests.tests);
       ("paths", Path_tests.tests);
       ("entities", Entity_tests.tests);

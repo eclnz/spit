@@ -1,6 +1,10 @@
 # OCaml compiler replacement
 
-Draft PR target: `dev`. Replace the executable and build without introducing DAG v19. Documentation replacement is excluded at the user's request.
+Draft PR target: `dev`. Replace the executable and build without introducing DAG v19. Documentation migration is required. Usability scenario conversion and editor integration are excluded by the user's scope decision.
+
+## Current scope
+
+The user excludes usability-scenario conversion and editor integration. Neither is required for PR #424 to merge. The archived scenarios remain records; their old syntax is not a compiler acceptance requirement. Weather v3 must satisfy its reference expectations, and the guide, CLI and architecture documentation must describe the OCaml compiler and D15 language. The remaining test port must be reconciled with these decisions rather than restoring excluded contracts.
 
 ## Checkpoints
 
@@ -12,17 +16,18 @@ Draft PR target: `dev`. Replace the executable and build without introducing DAG
 - [x] Switch CI, formatting hooks and build helpers to OCaml.
 - [ ] Complete compiler parity: [#422](https://github.com/eclnz/spit/issues/422).
 - [ ] Port the removed Rust tests' behaviour as case folders, as `ocaml/test-plan.md` lists test by test.
-- [ ] Coordinate the breaking version bump before merge. Editor integration is deferred from this update at the user’s request; its tracked work is [#423](https://github.com/eclnz/spit/issues/423).
+- [ ] Migrate the remaining documentation to the current language and compiler.
+- [ ] Coordinate the breaking compiler/runner version bump before merge. Editor integration is outside this work; #423 is not a merge blocker.
 
 The executable, removal and build-migration checkpoints landed in `ec567af5`. The feature remains in progress: retain this plan until the merge preparation described in AGENTS.md.
 
-## Verification boundary
+## Early verification boundary
 
 Native and bytecode parser suites, 94 compiler cases and CLI output checks pass. A separately built reference executable passes the paired v18 planned-work, ordering, invalid-input, execution and reuse fixture. Provenance differs; that fixture is not replacement certification.
 
 The full runner run with the OCaml executable completed 649 tests: 35 failures, 44 errors and two skips. Compiler-dependent example, incremental and review integrations fail on missing recipe/CLI support. The example harness reports 71 failures including uncovered libraries/probes; all nine usability scenarios fail to compile. Staged installation, execution outside the checkout, coordinated version-file migration, format/lint checks, strict documentation build and Messie pass. The Docker cluster installer has only a shell syntax check; its container build was not run.
 
-Existing example and usability tests exercise features outside the implemented OCaml subset and remain merge blockers under #422. Keep them intact. The existing profiling workloads likewise require legacy syntax and editor/discovery commands; they cannot certify performance parity yet. Native/bytecode scale measurements are smoke checks, not a completed cross-compiler benchmark.
+The earlier verification below recorded the original acceptance scope. The user subsequently reduced the examples and excluded usability scenario conversion and editor integration; those exclusions are not merge blockers. The later pipeline and dataset regression checks compare OCaml checkpoints. They do not certify cross-compiler performance parity with the removed Rust implementation.
 
 The combined experiment remains on `codex/ocaml-dag-prototype`; DAG v19 remains on `codex/dag-artifact-table`. Neither is part of this replacement's format contract.
 
@@ -93,7 +98,7 @@ D14 and D15 rewrite the syntax of every pipeline, recipe and tool environment, s
 - [x] Convert the mocks, `examples/runnable`, the plan tests and their generators, `compiler.py`, `cli.py` and the pipelines in the runner's tests; implement a join of dimension values (`5dcb2631`, `fa943195`). The continuation converts the two remaining review tests' call-site gates to input descriptors.
 - [x] Re-baseline: all 649 runner tests pass with two skips in the D15 runner continuation checkpoint, including all 15 runnable-example tests.
 - [ ] Resume the test port in `test-plan.md` in the new syntax.
-- [ ] Then the merge blockers: compiler parity (#422), the editor replacement (#423), the version bump and the conflict with `dev`.
+- [ ] Then the merge blockers: agreed compiler parity (#422), documentation, the compiler/runner version bump and the conflict with `dev`. Usability scenario conversion and editor replacement are excluded.
 
 ## D15 runner continuation
 
@@ -103,7 +108,7 @@ The collection tests also cover reversed source dimension order, gaps on either 
 
 Performance regression checks against `fa943195` pass: the 2,000-step pipeline check takes 19.8 ms before and 19.0 ms after; the 1,000-subject dataset's discovery takes 2261.2 / 2297.4 ms, DAG 1383.0 / 1431.0 ms, and check 4.5 / 4.6 ms. The dataset's planned output is unchanged after excluding provenance, as the harness compares it.
 
-The nine usability answer-key runs still reject the archived recipes' earlier syntax. Their failures are identical with `fa943195`; converting these scenarios remains part of #422. Formatting and Messie checks pass.
+The nine usability answer-key runs still reject the archived recipes' earlier syntax. Their failures are identical with `fa943195`; the user has excluded conversion of these scenarios from this work. Formatting and Messie checks pass.
 
 ## Reference example reduction
 
@@ -112,3 +117,9 @@ The reference reduction landed in `d283cfca`.
 The user approved keeping substantial reference pipelines and teaching individual concepts inline in the guide. The catalog contains six entry points: the four weather versions, analytics and MRtrix ACT. Overlapping examples, their data and stored inventories are removed. The domain references use D15 and retain their reviewed graph counts. Five runner integration tests use weather and an inline declared-script case; focused runner suites retain the individual failure contracts.
 
 Native and bytecode compiler suites and the full runner suite (639 tests, two skips) pass. The strict documentation build and rewritten guide snippets pass. The retained reference checker validates five complete plans and keeps weather v3's existing missing-call-metadata failure under #422; its graph and commands are checked before that assertion. Untouched guide snippets still need the broader language migration, which this reduction does not certify.
+
+## Weather v3 provenance
+
+The saved plan carries ordered composite calls and each job's source file, line and enclosing call. All six retained reference plans pass, including weather v3's existing expectation. Three provenance tests cover nested repeated calls, root-call source order, primitive origins and separate files with identical contents. Native and bytecode suites pass 226 plan tests with three known gaps. The binding architecture page describes the OCaml types and provenance path; unsupported editor guidance is removed from the public guide. The broader documentation migration remains required.
+
+The full runner suite passes 639 tests with two skips. Both performance regression checks against `4bf369b9` pass with unchanged work output after excluding provenance. Formatting, Messie, retained source links and the strict documentation build pass.

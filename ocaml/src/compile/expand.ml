@@ -177,13 +177,19 @@ let bind_call (operation : operation_decl) (call : call) =
     in
     { call with args }
 
-let expand_binding (operations : (string, operation_decl) Hashtbl.t) contracts (binding : binding) =
+type expansion = {
+  mutable contracts : composite_contract list;
+  mutable next_call : int;
+  origins : (string, origin) Hashtbl.t;
+}
+
+let expand_binding (operations : (string, operation_decl) Hashtbl.t) expansion (binding : binding) =
   let work = Stack.create () and result = ref [] in
-  Stack.push binding work;
+  Stack.push (binding, None) work;
   let rec loop () =
     if Stack.is_empty work then Ok (List.rev !result)
     else
-      let binding = Stack.pop work in
+      let binding, parent = Stack.pop work in
       let* binding =
         match Hashtbl.find_opt operations (ref_name binding.call.callee) with
         | None -> Ok binding
@@ -194,20 +200,26 @@ let expand_binding (operations : (string, operation_decl) Hashtbl.t) contracts (
       match Hashtbl.find_opt operations (ref_name binding.call.callee) with
       | Some ({ body = Some body; _ } as operation) ->
           let* environment = expansion_environment operation binding in
-          contracts :=
+          let index = expansion.next_call in
+          expansion.next_call <- index + 1;
+          expansion.contracts <-
             {
+              index;
+              parent;
               span = binding.span;
               operation;
               args = binding.call.args;
               outputs = binding.names;
               declared = binding.declared;
             }
-            :: !contracts;
+            :: expansion.contracts;
           List.iter
-            (fun local -> Stack.push (rewrite_binding environment local) work)
+            (fun local -> Stack.push (rewrite_binding environment local, Some index) work)
             (List.rev body);
           loop ()
       | _ ->
+          Hashtbl.replace expansion.origins (List.hd binding.names)
+            { parent_call = parent; span = binding.span };
           result := binding :: !result;
           loop ()
   in
@@ -253,13 +265,13 @@ let validate_settings (operations : (string, operation_decl) Hashtbl.t) settings
   in
   ()
 
-let rec expand_scope operations contracts (value : scope) =
+let rec expand_scope operations expansion (value : scope) =
   let* bindings = scope_bindings value in
-  let* bindings = read_list (expand_binding operations contracts) bindings in
+  let* bindings = read_list (expand_binding operations expansion) bindings in
   let* stages =
     read_list
       (fun (s : stage) ->
-        let+ scope = expand_scope operations contracts s.scope in
+        let+ scope = expand_scope operations expansion s.scope in
         { s with scope })
       value.stages
   in
@@ -273,18 +285,20 @@ let rec expand_scope operations contracts (value : scope) =
     ~settings:value.settings ~stages (List.concat bindings)
 
 let expand program =
-  let operations = operation_index program and contracts = ref [] in
+  let operations = operation_index program in
+  let expansion = { contracts = []; next_call = 0; origins = Hashtbl.create 32 } in
   let* _ =
     Hashtbl.fold (fun _ operation acc -> operation :: acc) operations []
     |> List.sort (fun (a : operation_decl) b -> String.compare a.name b.name)
     |> read_list validate
   in
   let* () = check_cycles operations in
-  let* global = expand_scope operations contracts program.syntax.global in
-  let+ libraries = read_list (expand_scope operations contracts) program.libraries in
+  let* global = expand_scope operations expansion program.syntax.global in
+  let+ libraries = read_list (expand_scope operations expansion) program.libraries in
   {
     program with
     syntax = { program.syntax with global };
     libraries;
-    contracts = List.rev !contracts;
+    contracts = List.rev expansion.contracts;
+    origins = expansion.origins;
   }

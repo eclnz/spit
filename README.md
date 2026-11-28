@@ -78,7 +78,6 @@ spit dag examples/runnable/weather/v1_means/v1_means.spitin -o weather.spitdag
 spit-bash run weather.spitdag -j 2
 ```
 
-The [VS Code extension](https://github.com/eclnz/spit-vscode) shows errors as you type, and hovers show a product’s type, dimensions and output path. See [the editor](docs/guide/editor.md).
 
 ## Documentation
 

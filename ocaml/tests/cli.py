@@ -9,7 +9,12 @@ repository = Path(sys.argv[2]).resolve()
 
 
 def work(document):
-    return {**document, "pipeline_files": []}
+    return {
+        **document,
+        "pipeline_files": [],
+        "calls": [],
+        "jobs": [{**job, "origin": None} for job in document["jobs"]],
+    }
 
 
 def run(*arguments, success=True):
@@ -76,6 +81,7 @@ with tempfile.TemporaryDirectory(prefix="spit-recipe-") as temporary:
     pipeline.write_text("# a comment changes provenance\n" + pipeline.read_text())
     edited = json.loads(run("dag", recipe).stdout)
     assert edited["pipeline_files"] != document["pipeline_files"]
+    assert [job["origin"]["line"] for job in edited["jobs"]] == [job["origin"]["line"] + 1 for job in document["jobs"]]
     assert work(edited) == work(document)
 
     original_pipeline = pipeline.read_text()

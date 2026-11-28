@@ -119,7 +119,8 @@ let screen_record checked (product : product) =
     | None -> fallback
     | Some prepared -> walk "" prepared.pattern.segments
 
-let job_json with_ids resolved paths dependents (job : job) commands verify checks screens tools =
+let job_json provenance with_ids resolved paths dependents (job : job) commands verify checks
+    screens tools =
   let step = resolved.checked.steps.(job.step) in
   let params = Array.of_list step.operation.params
   and outputs = Array.of_list step.operation.outputs in
@@ -142,7 +143,7 @@ let job_json with_ids resolved paths dependents (job : job) commands verify chec
        ("id", Number (Job_id.number job.id));
        ("operation", Text step.operation.name);
        ("stage", strings step.stage);
-       ("origin", Object [ ("call", Null); ("file", Null); ("line", Number 1) ]);
+       ("origin", provenance.Provenance.origins.(job.step));
        ("inputs", Object inputs);
        ("outputs", Object output_fields);
        ("depends_on", list (fun id -> Number (Job_id.number id)) job.depends_on);
@@ -191,7 +192,7 @@ let executable executables arguments =
   | [ Text name ] :: _ when not (String.contains name '/') -> Hashtbl.replace executables name ()
   | _ -> ()
 
-let bind_job with_ids tools resolved paths dependents used executables (job : job) =
+let bind_job provenance with_ids tools resolved paths dependents used executables (job : job) =
   let step = resolved.checked.steps.(job.step) in
   let* commands =
     match step.calculation with
@@ -215,7 +216,7 @@ let bind_job with_ids tools resolved paths dependents used executables (job : jo
     screens;
   Array.iter (fun ids -> Array.iter (fun id -> Hashtbl.replace used id ()) ids) job.inputs;
   Ok
-    (job_json with_ids resolved paths dependents job commands verify checks screens
+    (job_json provenance with_ids resolved paths dependents job commands verify checks screens
        (Tool_env.used tools step.operation.name step.settings))
 
 let dependents resolved =
@@ -310,6 +311,7 @@ let write ?(tools = []) ?(reviews = []) ?(removed = []) resolved paths ~root ~ou
     if tools = [] then Ok () else Tool_env.validate resolved.checked.pipeline.syntax.tools tools
   in
   let tool_names = List.map (fun (tool : Tool_env.tool) -> tool.name) tools in
+  let provenance = Provenance.bind resolved.checked in
   let dependents = dependents resolved in
   let used = Hashtbl.create 64 and executables = Hashtbl.create 8 in
   let views =
@@ -375,7 +377,7 @@ let write ?(tools = []) ?(reviews = []) ?(removed = []) resolved paths ~root ~ou
   in
   let* jobs =
     read_list
-      (bind_job with_ids tool_names resolved paths dependents used executables)
+      (bind_job provenance with_ids tool_names resolved paths dependents used executables)
       (Array.to_list resolved.jobs)
   in
   let ids = List.init (Array.length resolved.artifacts) (fun i -> Artifact_id.Artifact_id i) in
@@ -464,6 +466,6 @@ let write ?(tools = []) ?(reviews = []) ?(removed = []) resolved paths ~root ~ou
                    ("blob", Text (Blob.id contents));
                  ])
              resolved.checked.pipeline.files );
-         ("calls", List []);
+         ("calls", List provenance.calls);
          ("jobs", List jobs);
        ])

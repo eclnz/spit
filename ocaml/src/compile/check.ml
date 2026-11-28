@@ -3,6 +3,7 @@ open Data
 
 type raw_step = {
   call : call;
+  origin : origin;
   names : (string * declared option) array;
   stage : string list;
   settings : Setting.t located list;
@@ -41,7 +42,9 @@ let collect program =
       scope.artifacts;
     Array.iteri
       (fun i call ->
-        steps := { call; names = Array.of_list (List.rev outputs.(i)); stage; settings } :: !steps)
+        let names = Array.of_list (List.rev outputs.(i)) in
+        let origin = Hashtbl.find program.origins (fst names.(0)) in
+        steps := { call; origin; names; stage; settings } :: !steps)
       calls;
     List.iter
       (fun (s : stage) -> Stack.push (s.scope, stage @ [ s.name ], settings) pending)
@@ -502,6 +505,7 @@ let check_step ctx (raw : raw_step) =
   in
   {
     settings = raw.settings;
+    origin = raw.origin;
     operation;
     calculation;
     configuration = Hashtbl.find ctx.configurations name;

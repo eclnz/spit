@@ -110,7 +110,10 @@ type selection = {
 
 type configuration = { cores : int; memory : int option; anchored : bool }
 
+type origin = { parent_call : int option; span : span }
+
 type step = {
+  origin : origin;
   settings : Setting.t located list;
   configuration : configuration;
   calculation : Json.t option;
@@ -128,6 +131,8 @@ type step = {
 }
 
 type composite_contract = {
+  index : int;
+  parent : int option;
   span : span;
   operation : operation_decl;
   args : arg list;
@@ -140,6 +145,7 @@ type program = {
   files : (string * string) list;
   libraries : scope list;
   contracts : composite_contract list;
+  origins : (string, origin) Hashtbl.t;
 }
 
 type checked = {

@@ -513,6 +513,7 @@ let program syntax unresolved path =
       libraries = List.map (Rename.scope names) scopes;
       files;
       contracts = [];
+      origins = Hashtbl.create 32;
     }
 
 let load path =
