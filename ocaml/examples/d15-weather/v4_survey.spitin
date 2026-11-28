@@ -14,15 +14,15 @@ exclude: reading[where: {region: "valley", site: "sedge", day: "2025-01-17"}]
 exclude: GROUP({region: "highland"})
     reason: "one day is too few to compare"
 exclude: GROUPS([region, site], when: COUNT(reading) < 2)
-exclude: GROUPS([region, site], when: HAS(reading, {day: "2025-01-21"}))
+exclude: GROUPS([region, site], when: COUNT(reading[where: {day: "2025-01-21"}]) > 0)
     reason: "a storm made it unrepresentative"
-exclude: GROUPS([region, site], when: MISSING(reading, {day: "2025-01-09"}))
+exclude: GROUPS([region, site], when: COUNT(reading[where: {day: "2025-01-09"}]) == 0)
 
 prefer: "*/*/calibration.txt"
     reason: "dune was recalibrated in 2025"
 
 require: GROUPS([region, site], when: COUNT(calibration) == 1)
-require: GROUPS([region, site], when: HAS(reading, {day: "2025-01-05"}))
+require: GROUPS([region, site], when: COUNT(reading[where: {day: "2025-01-05"}]) > 0)
 require: GROUPS([region], when: COUNT(CONTEXTS([region, site])) >= 2)
 
 review looked_at: "../survey/qc/looked_at.csv"

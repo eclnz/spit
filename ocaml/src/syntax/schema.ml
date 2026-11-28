@@ -68,12 +68,10 @@ let arguments args =
     args;
   unique (List.rev !keys)
 
-let bind ?(positional = 1) span parameters args =
+let bind span parameters args =
   arguments args;
   (match
-     List.filteri
-       (fun i _ -> i >= positional)
-       (List.filter (fun (a : argument) -> a.key = None) args)
+     List.filteri (fun i _ -> i >= 1) (List.filter (fun (a : argument) -> a.key = None) args)
    with
   | (extra : argument) :: _ ->
       fail extra.value.span "a built-in takes one positional subject; name every other argument"
@@ -278,14 +276,8 @@ let condition value =
   | Binary (op, left, right) when List.mem op Expression.comparisons ->
       numeric left;
       numeric right
-  | Call ({ node = Name ("HAS" | "MISSING"); _ }, args) ->
-      let fields = bind ~positional:2 value.span [ "artifact"; "values" ] args in
-      selection (required value.span "artifact" fields);
-      let values = record_value (required value.span "values" fields) in
-      if values = [] then require value "HAS and MISSING need at least one dimension value";
-      List.iter (fun (_, v) -> literal v) values
   | Boolean _ -> ()
-  | _ -> require value "expected a condition"
+  | _ -> require value "a condition compares a COUNT(...) with a number"
 
 let path value =
   match value.node with

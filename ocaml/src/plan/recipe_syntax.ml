@@ -48,13 +48,13 @@ let condition (value : T.expr) =
       | T.Call ({ node = Name "CONTEXTS"; _ }, _) ->
           let fields = call_fields artifact "CONTEXTS" [ "dims" ] in
           R.Contexts { dims = dims (required artifact "dims" fields); comparison; value = number }
-      | _ -> R.Count { source = Schema.name_value artifact; comparison; value = number })
-  | T.Call ({ node = Name (("HAS" | "MISSING") as name); _ }, args) ->
-      let fields = Schema.bind ~positional:2 value.span [ "artifact"; "values" ] args in
-      let source = Schema.name_value (required value "artifact" fields)
-      and values = pairs (required value "values" fields) in
-      if name = "HAS" then R.Has { source; values } else R.Missing { source; values }
-  | _ -> T.fail value.span "the recipe planner requires a count comparison or HAS/MISSING condition"
+      | T.Select (source, [ ({ value = "where"; _ }, values) ]) ->
+          R.Count
+            { source = Schema.name_value source; values = pairs values; comparison; value = number }
+      | T.Select _ -> T.fail artifact.span "a recipe counts artifacts selected with where: only"
+      | _ ->
+          R.Count { source = Schema.name_value artifact; values = []; comparison; value = number })
+  | _ -> T.fail value.span "a condition compares a COUNT(...) with a number"
 
 let origin (entry : T.entry) =
   let reason =

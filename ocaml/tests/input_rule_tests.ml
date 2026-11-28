@@ -263,7 +263,7 @@ let tests =
           "valley/sedge/3.csv";
           "valley/sedge/calibration.txt";
         ]
-      ~texts:[] "has_and_missing_judge_a_group_by_a_value"
+      ~texts:[] "a_count_of_a_selection_judges_a_group_by_its_values"
       "operation clean: (days: MANY(FILE(Readings, ext: \".csv\")), offset: FILE(Offset, ext: \
        \".txt\")) -> FILE(Readings, ext: \"\")\n\
       \    command:\n\
@@ -281,8 +281,8 @@ let tests =
             \    reading: \"{region}/{site}/{day}\"\n\
             \    calibration: \"{region}/{site}/calibration*\"\n\
             \    contexts: \"{region}/{site}\"\n\
-             exclude: GROUPS([region, site], when: HAS(reading, {day: \"3\"}))\n\
-             exclude: GROUPS([region, site], when: MISSING(reading, {day: \"1\"}))\n\
+             exclude: GROUPS([region, site], when: COUNT(reading[where: {day: \"3\"}]) > 0)\n\
+             exclude: GROUPS([region, site], when: COUNT(reading[where: {day: \"1\"}]) == 0)\n\
              prefer: \"*/*/calibration.txt\"\n",
           [
             at "jobs.*.outputs.output.entities.site" "[\"alder\",\"dune\"]";
@@ -322,8 +322,8 @@ let tests =
             \    reading: \"{region}/{site}/{day}\"\n\
             \    calibration: \"{region}/{site}/calibration*\"\n\
             \    contexts: \"{region}/{site}\"\n\
-             exclude: GROUPS([region, site], when: HAS(reading, {day: \"3\"}))\n\
-             exclude: GROUPS([region, site], when: MISSING(reading, {day: \"2\"}))\n\
+             exclude: GROUPS([region, site], when: COUNT(reading[where: {day: \"3\"}]) > 0)\n\
+             exclude: GROUPS([region, site], when: COUNT(reading[where: {day: \"2\"}]) == 0)\n\
              prefer: \"*/*/calibration.txt\"\n",
           [
             at "jobs.*.outputs.output.entities.site" "[\"alder\",\"dune\"]";

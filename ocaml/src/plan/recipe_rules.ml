@@ -3,9 +3,12 @@ open Data
 type comparison = Lt | Le | Eq | Ne | Ge | Gt
 
 type condition =
-  | Count of { source : string; comparison : comparison; value : int }
-  | Has of { source : string; values : (string * string) list }
-  | Missing of { source : string; values : (string * string) list }
+  | Count of {
+      source : string;
+      values : (string * string) list;
+      comparison : comparison;
+      value : int;
+    }
   | Contexts of { dims : string list; comparison : comparison; value : int }
 
 type origin = { text : string; line : int; reason : string option }
@@ -82,13 +85,11 @@ let domain dims (records : Inventory.record list) contexts =
 let evaluate condition group (records : Inventory.record list) contexts =
   let within (r : Inventory.record) source = r.product = source && has_all group r.values in
   match condition with
-  | Count { source; comparison; value } ->
-      let found = List.length (List.filter (fun r -> within r source) records) in
+  | Count { source; values; comparison; value } ->
+      let found =
+        List.length (List.filter (fun r -> within r source && has_all values r.values) records)
+      in
       (compare_with comparison found value, Some found)
-  | Has { source; values } ->
-      (List.exists (fun r -> within r source && has_all values r.values) records, None)
-  | Missing { source; values } ->
-      (not (List.exists (fun r -> within r source && has_all values r.values) records), None)
   | Contexts { dims; comparison; value } ->
       let found =
         List.filter (has_all group) contexts

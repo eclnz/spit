@@ -233,7 +233,7 @@ let test_file_kinds () =
        \    reading: \"{site}/*\"\n\
         exclude: reading[where: {site: \"dune\"}]\n\
        \    reason: \"sensor # failure\"\n\
-        require: GROUPS([site], when: HAS(reading, {day: \"2025-01-05\"}))\n\
+        require: GROUPS([site], when: COUNT(reading[where: {day: \"2025-01-05\"}]) > 0)\n\
         prefer: \"*/calibration.txt\"\n\
         review looked_at: \"reviews.csv\"\n");
   ignore
