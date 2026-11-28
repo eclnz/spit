@@ -140,7 +140,7 @@ let split_entry input =
   let+ head, rest = read_until 0 [ ":" ] input in
   (head, if empty rest then None else Some (trim (drop 1 rest)))
 
-let reserved = [ "here"; "beside"; "suffix"; "from"; "view"; "default"; "many" ]
+let reserved = [ "default" ]
 
 let check_name owner span =
   let name = text span in

@@ -3,58 +3,40 @@ open Data
 
 type tool = { name : string; identity : string option; probe : string list option }
 
-let probe text =
-  let span = { source = text; start = 0; finish = String.length text } in
-  let* script = Inventory.syntax "tool" (Template.script ~indent:0 span) in
-  match script.commands with
-  | [ command ] ->
-      read_list
-        (fun (word : command_word) ->
-          if word.role <> Argument then error Problem.Probe_redirect
-          else
-            let+ parts =
-              read_list
-                (function Text text -> Ok text.value | Expand _ -> error Problem.Probe_literal)
-                word.parts
-            in
-            String.concat "" parts)
-        command.words
-  | _ -> error Problem.Probe_one_command
-
-let entry text =
-  match String.index_opt text ':' with
-  | None -> error Problem.Tool_entry
-  | Some at ->
-      let name = String.trim (String.sub text 0 at) in
-      let text = String.trim (String.sub text (at + 1) (String.length text - at - 1)) in
-      if String.starts_with ~prefix:"probe " text then
-        let+ probe = probe (String.sub text 6 (String.length text - 6)) in
-        { name; identity = None; probe = Some probe }
-      else if text = "" then error (Problem.Tool_empty name)
-      else Ok { name; identity = Some text; probe = None }
-
 let parse text =
-  let read (seen, tools) (line : line) =
-    if Layout.ignored line then Ok (seen, tools)
-    else
-      let text = Span.text (Span.trim line.span) in
-      if line.indent = 0 && text = "tools:" && not seen then Ok (true, tools)
-      else if (not seen) || line.indent = 0 then error Problem.Tools_section
-      else
-        let* tool = entry text in
-        if List.exists (fun previous -> previous.name = tool.name) tools then
-          error (Problem.Duplicate_tool tool.name)
-        else Ok (seen, tool :: tools)
-  in
-  let+ _, tools =
-    List.fold_left
-      (fun state line ->
-        let* state = state in
-        read state line)
-      (Ok (false, []))
-      (Layout.lines text)
-  in
-  List.rev tools
+  let document = Parser.document ~kind:Schema.Environment text in
+  match document.diagnostics with
+  | diagnostic :: _ -> Inventory.syntax "tools" (Error diagnostic)
+  | [] -> (
+      try
+        let tools =
+          List.concat_map
+            (fun (entry : Syntax_tree.entry) ->
+              List.map
+                (fun (child : Syntax_tree.entry) ->
+                  let value = Schema.entry_value child in
+                  match value.node with
+                  | Syntax_tree.Call ({ node = Name "IDENTITY"; _ }, _) ->
+                      let fields = Schema.fields value "IDENTITY" [ "value" ] in
+                      {
+                        name = child.keyword.value;
+                        identity =
+                          Some (Schema.text_value (Schema.required value.span "value" fields));
+                        probe = None;
+                      }
+                  | _ ->
+                      let fields = Schema.fields value "PROBE" [ "args" ] in
+                      let args = Schema.required value.span "args" fields in
+                      {
+                        name = child.keyword.value;
+                        identity = None;
+                        probe = Some (List.map Schema.text_value (Schema.list_value args));
+                      })
+                entry.children)
+            document.entries
+        in
+        Ok tools
+      with Syntax_tree.Invalid diagnostic -> Inventory.syntax "tools" (Error diagnostic))
 
 let json tool =
   Json.Object

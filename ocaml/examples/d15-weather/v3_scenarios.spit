@@ -1,0 +1,132 @@
+# Prototype weather example 3.
+types: "standard"
+use stats: "stats.spit"
+    names: [nonempty, average, what_if]
+
+dimensions: [region, site, day, scenario]
+
+source reading: FILE(Readings, ext: ".csv", dims: [region, site, day], check: [rows(5)])
+    path: "{region}/{site}/{day}"
+source calibration: FILE(Offset, ext: ".txt", dims: [region, site])
+    path: "{region}/{site}/calibration"
+source location: FILE(Site, ext: ".json", dims: [region, site])
+    path: "{region}/{site}/site"
+source location_note: FILE(Text, ext: ".txt")
+    path: "{DIR(location)}/{STEM(location)}"
+source shift: FILE(Shift, ext: ".json", dims: [scenario])
+    path: "scenarios/{scenario}"
+source tabulate: FILE(Script, ext: ".py", under: "pipeline")
+    path: "tabulate"
+source shifter: FILE(Script, ext: ".py", under: "pipeline")
+    path: "shift"
+
+check rows: (n)
+    command: sh -c 'test "$(wc -l < "$1")" -eq "$2"' sh {ARTIFACT()} {n}
+
+default entities: ENTITY_FORMAT(assignment: "=", separator: "_", labels: {site: "place"})
+default path: "[{STAGE()}/]{PRODUCT()}[/{ENTITIES()}]"
+default ext: ".txt"
+default check: [stats.nonempty]
+default uses: [awk]
+
+tool: awk
+tool: python
+
+operation clean: (
+    days: MANY(FILE(Readings, ext: ".csv"), min: 2),
+    offset: FILE(Offset, ext: ".txt"),
+) -> FILE(Readings, ext: ".csv")
+    command:
+        awk -F, -v site={site} -v off={SCALAR(offset)} \
+        'FNR > 1 { split(FILENAME, p, "/"); d = p[length(p)]; sub(/[.]csv$/, "", d); printf "%s,%s,%s,%.1f\n", site, d, $1, $2 - off }' \
+        {days} > {output}
+
+operation index: (series: FILE(Readings, ext: ".csv")) -> FILE(Index, ext: ".idx")
+    command: wc -l < {series} > {output}
+
+operation count: (series: FILE(Readings, ext: ".csv")) -> FILE(Count, ext: ".txt")
+    command: wc -l < {series} > {output}
+
+operation mean_of: (series: FILE(Readings, ext: ".csv")) -> FILE(Mean, ext: ".txt")
+    command: awk -F, '{ s += $4; n += 1 } END { printf "%.2f\n", s / n }' {series} > {output}
+
+operation card: (location: FILE(Site, ext: ".json"), note: FILE(Text, ext: ".txt")) -> FILE(Text, ext: ".txt")
+    command: cat {note} {location} > {output}
+
+operation table: (script: FILE(Script, ext: ".py"), means: MANY(FILE(Mean, ext: ".txt"))) -> FILE(Table, ext: ".tsv")
+    cores: 1
+    memory: "64M"
+    command: python3 {script} join {JOIN(means)} --places {VALUE(means, dim: site)} --scenarios {VALUE(means, dim: scenario)} > {output}
+
+operation listed: (script: FILE(Script, ext: ".py"), means: MANY(FILE(Mean, ext: ".txt"))) -> FILE(Table, ext: ".tsv")
+    command: python3 {script} list {LIST(means)} --places {VALUE(means, dim: site)} --scenarios {VALUE(means, dim: scenario)} > {output}
+
+operation order: (
+    board: FILE(Table, ext: ".tsv"),
+) -> (sorted: FILE(Table, ext: ".tsv"), counts: FILE(Table, ext: ".txt", check: [!stats.nonempty]))
+    command:
+        sort -k3 -g -o {sorted} {board}
+        uniq -c {sorted} > {counts}
+
+operation bundle: (means: MANY(FILE(Mean, ext: ".txt"))) -> FOLDER(Bundle)
+    command: cp {means} {output}/
+
+operation catalogue: (bundle: FOLDER(Bundle)) -> FOLDER(Catalogue, seed: bundle)
+    command: sh -c 'echo "$(ls "$1" | wc -l) outcomes" > "$1/index.txt"' sh {output}
+
+operation write: (board: FILE(Table, ext: ".tsv")) -> (report: FILE(Text, ext: ".txt"), summary: FILE(Text, ext: ".txt"))
+    uses: [python, !awk]
+    anchored: true
+    command: python3 {HERE()}/report.py {board} {DIR(report)} {STEM(report)}
+
+operation describe: (mean: FILE(Mean, ext: ".txt")) -> FILE(Text, ext: ".txt")
+    command: sh -c 'echo "mean $(cat "$1")" > "$2"' sh {mean} {output}
+
+operation label: (card: FILE(Text, ext: ".txt")) -> FILE(Text, ext: ".txt")
+    command: cp {card} {output}
+
+operation read_pack: (pack: VIEW(Pack)) -> FILE(Text, ext: ".txt")
+    command: sh -c 'cat "$1/mean.txt" "$1/card.txt" > "$2"' sh {pack} {output}
+
+operation pack: (mean: FILE(Text, ext: ".txt"), card: FILE(Text, ext: ".txt")) -> VIEW(Pack)
+
+stage clean:
+    product cleaned: clean(reading[vary: [day]], calibration)
+    product indexed: index(cleaned)
+        path: "{DIR(cleaned)}/{STEM(cleaned)}"
+    product counts: count(cleaned)
+
+stage means:
+    stage site:
+        product site_mean: mean_of(cleaned)
+    stage region:
+        product region_mean: stats.average(site_mean[vary: [site]])
+    product cards: card(location, location_note)
+
+stage scenarios:
+    product outcome: stats.what_if(
+        shifter,
+        site_mean,
+        shift[each: [scenario]],
+    )
+
+stage report:
+    product board: table(tabulate, outcome[vary: [region, site, scenario]])
+    product listing: listed(tabulate, outcome[vary: [region, site, scenario]])
+    product ordered, tallies: order(board)
+    product bundled: bundle(outcome[vary: [region, site, scenario]])
+    product catalogued: catalogue(bundled)
+    product written, written_summary: write(board)
+        # Trial syntax: per-output settings for a multiple-output step.
+        outputs:
+            written_summary:
+                path: "{DIR(written)}/{STEM(written)}_summary"
+
+stage pack:
+    product described: describe(site_mean)
+        path: "pack/{ENTITIES()}/mean"
+    product labelled: label(cards)
+        path: "pack/{ENTITIES()}/card"
+    product packed: pack(described, labelled)
+        path: "pack/{ENTITIES()}"
+    product read: read_pack(packed)

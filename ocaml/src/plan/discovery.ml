@@ -14,7 +14,7 @@ let entity_parts (rule : Paths.rule) symbols (product : product) =
         List.filter_map
           (function
             | Pattern_text text -> Some (Literal text.value)
-            | Pattern_value { value = Entity_key; _ } -> Some (Literal (Paths.encode ~reserved key))
+            | Pattern_value { value = Entity_key; _ } -> Some (Literal key)
             | Pattern_value { value = Entity_value; _ } -> Some (Capture (name, None, reserved))
             | _ -> None)
           format.pattern.segments
@@ -70,16 +70,13 @@ let matching parts path =
         if offset + size <= length && String.sub path offset size = text then
           matches rest (offset + size) values
         else None
-    | Capture (name, shape, reserved) :: rest ->
+    | Capture (name, shape, _) :: rest ->
         let limit =
           match String.index_from_opt path offset '/' with None -> length | Some at -> at
         in
         let fixed = Option.bind shape Shape.fixed_length in
         let fits value =
-          (not (String.exists (fun c -> List.mem c reserved) value))
-          && Option.fold ~none:true
-               ~some:(fun shape -> Shape.accepts shape (Paths.decode value))
-               shape
+          Option.fold ~none:true ~some:(fun shape -> Shape.accepts shape value) shape
         in
         let rec attempt finish =
           let next () = if fixed = None then attempt (finish + 1) else None in
@@ -97,7 +94,7 @@ let matching parts path =
         in
         attempt (offset + Option.value fixed ~default:1)
   in
-  Option.map (List.map (fun (name, value) -> (name, Paths.decode value))) (matches parts 0 [])
+  matches parts 0 []
 
 let entries root =
   let pending = Stack.create () and found = ref [] and folders = ref [] in

@@ -1,95 +1,192 @@
 open Plan_support
-open Problem
-
-let header =
-  "default entities: {@key}={@value} separated \"_\"\ndefault path: out/{@product}[/{@entities}]\n"
-
-let plots = [ "input/allotment.txt"; "input/garden.txt" ]
-
-let pipeline =
-  "review looked_at\n\
-   source list: Lines .txt [plot]\n\
-   path list: input/{plot}.txt\n\
-   operation tidy(list: Lines) -> Lines @review(looked_at)\n\
-   command tidy: sort -u {list} > {@output}\n\
-   tidied = tidy(list)\n\
-   operation count(list: Lines) -> Count\n\
-   command count: wc -l < {list} > {@output}\n\
-   counted = count(tidied)\n"
-
-let recipe_text = "pipeline pipeline.spit\nroot data\nreview looked_at from qc/looked_at.csv\n"
-
-let reviewed =
-  test "a_review_on_an_output_targets_each_artifact_it_makes" ~header ~files:plots pipeline
-    [
-      recipe recipe_text
-        [
-          jobs 4;
-          at "reviews.*.name" {|["looked_at"]|};
-          at "reviews.0.dimensions" {|["plot"]|};
-          at "reviews.0.targets.*.artifact.path"
-            {|["out/tidied/plot=allotment","out/tidied/plot=garden"]|};
-          at "reviews.0.targets.*.input" "[null,null]";
-        ];
-    ]
 
 let tests =
   [
-    reviewed;
-    test "a_review_names_its_file_from_the_recipe" ~header ~files:plots pipeline
-      [ recipe recipe_text [ ends "reviews.0.file" "/qc/looked_at.csv" ] ];
-    test "a_review_without_a_recipe_has_no_file" ~header ~files:plots pipeline
-      [ plan [ at "reviews.0.file" "null"; at "reviews.0.targets.#" "2" ] ];
-    test "a_default_review_judges_every_output_unless_one_opts_out" ~header ~files:plots
-      "review looked_at\n\
-       default review: looked_at\n\
-       source list: Lines .txt [plot]\n\
-       path list: input/{plot}.txt\n\
-       operation tidy(list: Lines) -> Lines\n\
-       command tidy: sort -u {list} > {@output}\n\
-       tidied = tidy(list)\n\
-       operation total(lists: many Lines) -> Lines @review(!looked_at)\n\
-       command total: cat {lists} > {@output}\n\
-       everything = total(tidied @vary(plot))\n"
-      [ plan [ at "reviews.0.targets.*.artifact.product" {|["tidied","tidied"]|} ] ];
-    test "a_review_on_an_input_port_targets_each_job_reading_it" ~header ~files:plots
-      "review looked_at\n\
-       source list: Lines .txt [plot]\n\
-       path list: input/{plot}.txt\n\
-       operation tidy(list: Lines @review(looked_at)) -> Lines\n\
-       command tidy: sort -u {list} > {@output}\n\
-       tidied = tidy(list)\n"
+    test ~sources:[] ~datasets:[]
+      ~files:[ "input/allotment.txt"; "input/garden.txt" ]
+      ~texts:[] "a_review_on_an_output_targets_each_artifact_it_makes"
+      "review: looked_at\n\
+       operation tidy: (list: FILE(Lines, ext: \".txt\")) -> FILE(Lines, ext: \"\", review: \
+       [looked_at])\n\
+      \    command:\n\
+      \        sort -u {list} > {output}\n\
+       operation count: (list: FILE(Lines, ext: \"\")) -> FILE(Count, ext: \"\")\n\
+      \    command:\n\
+      \        wc -l < {list} > {output}\n\
+       default entities: ENTITY_FORMAT(assignment: \"=\", separator: \"_\")\n\
+       default path: \"out/{PRODUCT()}[/{ENTITIES()}]\"\n\
+       source list: FILE(Lines, ext: \".txt\", dims: [plot])\n\
+      \    path: \"input/{plot}\"\n\
+       product tidied: tidy(list)\n\
+       product counted: count(tidied)\n"
       [
-        plan
+        ( Recipe
+            "pipeline: \"pipeline.spit\"\nroot: \"data\"\nreview looked_at: \"qc/looked_at.csv\"\n",
           [
-            at "reviews.0.targets.*.artifact.path" {|["input/allotment.txt","input/garden.txt"]|};
-            at "reviews.0.targets.*.input" {|[{"job":1,"port":0},{"job":2,"port":0}]|};
-          ];
+            jobs 4;
+            at "reviews.*.name" "[\"looked_at\"]";
+            at "reviews.0.dimensions" "[\"plot\"]";
+            at "reviews.0.targets.*.artifact.path"
+              "[\"out/tidied/plot=allotment\",\"out/tidied/plot=garden\"]";
+            at "reviews.0.targets.*.input" "[null,null]";
+          ] );
       ];
-    test "a_review_judges_only_the_dimensions_its_products_share" ~header
-      ~files:[ "input/allotment.txt" ]
-      "review looked_at\n\
-       source list: Lines .txt [plot]\n\
-       path list: input/{plot}.txt\n\
-       operation tidy(list: Lines) -> Lines @review(looked_at)\n\
-       command tidy: sort -u {list} > {@output}\n\
-       tidied = tidy(list)\n\
-       operation total(lists: many Lines) -> Lines @review(looked_at)\n\
-       command total: cat {lists} > {@output}\n\
-       everything = total(tidied @vary(plot))\n"
-      [ plan [ at "reviews.0.dimensions" "[]"; at "reviews.0.targets.#" "2" ] ];
-    test "an_unknown_review_is_an_error" ~header
-      (replace "@review(looked_at)" "@review(looked)" pipeline)
-      [ check [ problem (Review_unknown "looked") ] ];
-    test "a_recipe_names_only_reviews_the_pipeline_declares" ~header ~files:plots pipeline
+    test ~sources:[] ~datasets:[]
+      ~files:[ "input/allotment.txt"; "input/garden.txt" ]
+      ~texts:[] "a_review_names_its_file_from_the_recipe"
+      "review: looked_at\n\
+       operation tidy: (list: FILE(Lines, ext: \".txt\")) -> FILE(Lines, ext: \"\", review: \
+       [looked_at])\n\
+      \    command:\n\
+      \        sort -u {list} > {output}\n\
+       operation count: (list: FILE(Lines, ext: \"\")) -> FILE(Count, ext: \"\")\n\
+      \    command:\n\
+      \        wc -l < {list} > {output}\n\
+       default entities: ENTITY_FORMAT(assignment: \"=\", separator: \"_\")\n\
+       default path: \"out/{PRODUCT()}[/{ENTITIES()}]\"\n\
+       source list: FILE(Lines, ext: \".txt\", dims: [plot])\n\
+      \    path: \"input/{plot}\"\n\
+       product tidied: tidy(list)\n\
+       product counted: count(tidied)\n"
       [
-        recipe "pipeline pipeline.spit\nroot data\nreview other from qc/other.csv\n"
-          [ problem (Recipe_review_unknown "other") ];
+        ( Recipe
+            "pipeline: \"pipeline.spit\"\nroot: \"data\"\nreview looked_at: \"qc/looked_at.csv\"\n",
+          [ ends "reviews.0.file" "/qc/looked_at.csv" ] );
       ];
-    test "a_recipe_gives_a_review_one_file" ~header ~files:plots pipeline
+    test ~sources:[] ~datasets:[]
+      ~files:[ "input/allotment.txt"; "input/garden.txt" ]
+      ~texts:[] "a_review_without_a_recipe_has_no_file"
+      "review: looked_at\n\
+       operation tidy: (list: FILE(Lines, ext: \".txt\")) -> FILE(Lines, ext: \"\", review: \
+       [looked_at])\n\
+      \    command:\n\
+      \        sort -u {list} > {output}\n\
+       operation count: (list: FILE(Lines, ext: \"\")) -> FILE(Count, ext: \"\")\n\
+      \    command:\n\
+      \        wc -l < {list} > {output}\n\
+       default entities: ENTITY_FORMAT(assignment: \"=\", separator: \"_\")\n\
+       default path: \"out/{PRODUCT()}[/{ENTITIES()}]\"\n\
+       source list: FILE(Lines, ext: \".txt\", dims: [plot])\n\
+      \    path: \"input/{plot}\"\n\
+       product tidied: tidy(list)\n\
+       product counted: count(tidied)\n"
+      [ (Plan "data", [ at "reviews.0.file" "null"; at "reviews.0.targets.#" "2" ]) ];
+    test ~sources:[] ~datasets:[]
+      ~files:[ "input/allotment.txt"; "input/garden.txt" ]
+      ~texts:[] "a_default_review_judges_every_output_unless_one_opts_out"
+      "review: looked_at\n\
+       operation tidy: (list: FILE(Lines, ext: \".txt\")) -> FILE(Lines, ext: \"\")\n\
+      \    command:\n\
+      \        sort -u {list} > {output}\n\
+       operation total: (lists: MANY(FILE(Lines, ext: \"\"))) -> FILE(Lines, ext: \"\", review: \
+       [!looked_at])\n\
+      \    command:\n\
+      \        cat {lists} > {output}\n\
+       default entities: ENTITY_FORMAT(assignment: \"=\", separator: \"_\")\n\
+       default path: \"out/{PRODUCT()}[/{ENTITIES()}]\"\n\
+       default review: [looked_at]\n\
+       source list: FILE(Lines, ext: \".txt\", dims: [plot])\n\
+      \    path: \"input/{plot}\"\n\
+       product tidied: tidy(list)\n\
+       product everything: total(tidied[vary: [plot]])\n"
+      [ (Plan "data", [ at "reviews.0.targets.*.artifact.product" "[\"tidied\",\"tidied\"]" ]) ];
+    test ~sources:[] ~datasets:[]
+      ~files:[ "input/allotment.txt"; "input/garden.txt" ]
+      ~texts:[] "a_review_on_an_input_port_targets_each_job_reading_it"
+      "review: looked_at\n\
+       operation tidy: (list: FILE(Lines, ext: \".txt\", review: [looked_at])) -> FILE(Lines, ext: \
+       \"\")\n\
+      \    command:\n\
+      \        sort -u {list} > {output}\n\
+       default entities: ENTITY_FORMAT(assignment: \"=\", separator: \"_\")\n\
+       default path: \"out/{PRODUCT()}[/{ENTITIES()}]\"\n\
+       source list: FILE(Lines, ext: \".txt\", dims: [plot])\n\
+      \    path: \"input/{plot}\"\n\
+       product tidied: tidy(list)\n"
       [
-        recipe
-          (recipe_text ^ "review looked_at from qc/again.csv\n")
-          [ problem (Recipe_review_twice "looked_at") ];
+        ( Plan "data",
+          [
+            at "reviews.0.targets.*.artifact.path" "[\"input/allotment.txt\",\"input/garden.txt\"]";
+            at "reviews.0.targets.*.input" "[{\"job\":1,\"port\":0},{\"job\":2,\"port\":0}]";
+          ] );
+      ];
+    test ~sources:[] ~datasets:[] ~files:[ "input/allotment.txt" ] ~texts:[]
+      "a_review_judges_only_the_dimensions_its_products_share"
+      "review: looked_at\n\
+       operation tidy: (list: FILE(Lines, ext: \".txt\")) -> FILE(Lines, ext: \"\", review: \
+       [looked_at])\n\
+      \    command:\n\
+      \        sort -u {list} > {output}\n\
+       operation total: (lists: MANY(FILE(Lines, ext: \"\"))) -> FILE(Lines, ext: \"\", review: \
+       [looked_at])\n\
+      \    command:\n\
+      \        cat {lists} > {output}\n\
+       default entities: ENTITY_FORMAT(assignment: \"=\", separator: \"_\")\n\
+       default path: \"out/{PRODUCT()}[/{ENTITIES()}]\"\n\
+       source list: FILE(Lines, ext: \".txt\", dims: [plot])\n\
+      \    path: \"input/{plot}\"\n\
+       product tidied: tidy(list)\n\
+       product everything: total(tidied[vary: [plot]])\n"
+      [ (Plan "data", [ at "reviews.0.dimensions" "[]"; at "reviews.0.targets.#" "2" ]) ];
+    test ~sources:[] ~datasets:[] ~files:[] ~texts:[] "an_unknown_review_is_an_error"
+      "review: looked_at\n\
+       operation tidy: (list: FILE(Lines, ext: \".txt\")) -> FILE(Lines, ext: \"\", review: \
+       [looked])\n\
+      \    command:\n\
+      \        sort -u {list} > {output}\n\
+       operation count: (list: FILE(Lines, ext: \"\")) -> FILE(Count, ext: \"\")\n\
+      \    command:\n\
+      \        wc -l < {list} > {output}\n\
+       default entities: ENTITY_FORMAT(assignment: \"=\", separator: \"_\")\n\
+       default path: \"out/{PRODUCT()}[/{ENTITIES()}]\"\n\
+       source list: FILE(Lines, ext: \".txt\", dims: [plot])\n\
+      \    path: \"input/{plot}\"\n\
+       product tidied: tidy(list)\n\
+       product counted: count(tidied)\n"
+      [ (Check, [ problems [ Problem.Review_unknown "looked" ] ]) ];
+    test ~sources:[] ~datasets:[]
+      ~files:[ "input/allotment.txt"; "input/garden.txt" ]
+      ~texts:[] "a_recipe_names_only_reviews_the_pipeline_declares"
+      "review: looked_at\n\
+       operation tidy: (list: FILE(Lines, ext: \".txt\")) -> FILE(Lines, ext: \"\", review: \
+       [looked_at])\n\
+      \    command:\n\
+      \        sort -u {list} > {output}\n\
+       operation count: (list: FILE(Lines, ext: \"\")) -> FILE(Count, ext: \"\")\n\
+      \    command:\n\
+      \        wc -l < {list} > {output}\n\
+       default entities: ENTITY_FORMAT(assignment: \"=\", separator: \"_\")\n\
+       default path: \"out/{PRODUCT()}[/{ENTITIES()}]\"\n\
+       source list: FILE(Lines, ext: \".txt\", dims: [plot])\n\
+      \    path: \"input/{plot}\"\n\
+       product tidied: tidy(list)\n\
+       product counted: count(tidied)\n"
+      [
+        ( Recipe "pipeline: \"pipeline.spit\"\nroot: \"data\"\nreview other: \"qc/other.csv\"\n",
+          [ problems [ Problem.Recipe_review_unknown "other" ] ] );
+      ];
+    test ~sources:[] ~datasets:[]
+      ~files:[ "input/allotment.txt"; "input/garden.txt" ]
+      ~texts:[] "a_recipe_gives_a_review_one_file"
+      "review: looked_at\n\
+       operation tidy: (list: FILE(Lines, ext: \".txt\")) -> FILE(Lines, ext: \"\", review: \
+       [looked_at])\n\
+      \    command:\n\
+      \        sort -u {list} > {output}\n\
+       operation count: (list: FILE(Lines, ext: \"\")) -> FILE(Count, ext: \"\")\n\
+      \    command:\n\
+      \        wc -l < {list} > {output}\n\
+       default entities: ENTITY_FORMAT(assignment: \"=\", separator: \"_\")\n\
+       default path: \"out/{PRODUCT()}[/{ENTITIES()}]\"\n\
+       source list: FILE(Lines, ext: \".txt\", dims: [plot])\n\
+      \    path: \"input/{plot}\"\n\
+       product tidied: tidy(list)\n\
+       product counted: count(tidied)\n"
+      [
+        ( Recipe
+            "pipeline: \"pipeline.spit\"\n\
+             review looked_at: \"one.csv\"\n\
+             review looked_at: \"two.csv\"\n",
+          [ fails [ "supplied twice"; "review looked_at" ] ] );
       ];
   ]

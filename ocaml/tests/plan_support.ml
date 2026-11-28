@@ -19,31 +19,16 @@ type test = {
   data : (string * string list) list;
   files : string list;
   texts : (string * string) list;
-  header : string;
   runs : (run * expect list) list;
   gap : string option;
 }
 
 let source ?(typ = "") ?path name dims = { name; typ; dims; path }
 
-let header =
-  "default entities: {@key}={@value} separated \"_\"\n\
-   default path: {@product}[/{@entities}]\n\
-   default ext: .txt\n"
-
-let test ?(sources = []) ?(data = []) ?(datasets = []) ?(files = []) ?(texts = [])
-    ?(header = header) ?gap name steps runs =
+let test ?(sources = []) ?(data = []) ?(datasets = []) ?(files = []) ?(texts = []) ?gap name steps
+    runs =
   let data = if data = [] then datasets else ("data", data) :: datasets in
-  { name; sources; steps; data; files; texts; header; runs; gap }
-
-let reads names =
-  String.concat ""
-    (List.map
-       (fun name ->
-         Printf.sprintf
-           "operation read_%s(x) ->\ncommand read_%s: cp {x} {@output}\nread_%s = read_%s(%s)\n"
-           name name name name name)
-       names)
+  { name; sources; steps; data; files; texts; runs; gap }
 
 let plan expects = (Plan "data", expects)
 
@@ -73,66 +58,7 @@ let has path json = Has (path, json)
 
 let ends path suffix = Ends (path, suffix)
 
-let replace before after text =
-  let lb = String.length before and lt = String.length text in
-  let rec find i =
-    if i + lb > lt then
-      failwith ("replace: no " ^ String.escaped before ^ " in " ^ String.escaped text)
-    else if String.sub text i lb = before then i
-    else find (i + 1)
-  in
-  let i = find 0 in
-  String.sub text 0 i ^ after ^ String.sub text (i + lb) (lt - i - lb)
-
-let vary name ?(steps = Fun.id) ?(sources = Fun.id) ?data ?gap runs (base : test) =
-  {
-    name;
-    sources = sources base.sources;
-    steps = steps base.steps;
-    data = Option.fold ~none:base.data ~some:(fun d -> [ ("data", d) ]) data;
-    files = base.files;
-    texts = base.texts;
-    header = base.header;
-    runs;
-    gap;
-  }
-
-let redim name dims sources =
-  List.map (fun (s : source) -> if s.name = name then { s with dims } else s) sources
-
-let operation signature =
-  let name = String.trim (List.hd (String.split_on_char '(' signature)) in
-  let inside =
-    match String.index_opt signature '(' with
-    | None -> ""
-    | Some i -> String.sub signature (i + 1) (String.index signature ')' - i - 1)
-  in
-  let ports =
-    List.filter_map
-      (fun part ->
-        match String.split_on_char ':' part with
-        | port :: _ when String.trim port <> "" -> Some ("{" ^ String.trim port ^ "}")
-        | _ -> None)
-      (String.split_on_char ',' inside)
-  in
-  Printf.sprintf "operation %s\ncommand %s: %s %s {@output}\n" signature name name
-    (String.concat " " ports)
-
-let pipeline_text (t : test) =
-  let declare (s : source) =
-    let typ = if s.typ = "" then "" else s.typ ^ " " in
-    let dims = String.concat ", " s.dims in
-    let generated =
-      s.name ^ "/" ^ String.concat "/" (List.map (fun d -> "{" ^ d ^ "}") s.dims) ^ ".txt"
-    in
-    let ext = if s.path = None then ".txt " else "" in
-    match s.path with
-    | Some "" -> Printf.sprintf "source %s: %s[%s]\n" s.name typ dims
-    | path ->
-        Printf.sprintf "source %s: %s%s[%s]\npath %s: %s\n" s.name typ ext dims s.name
-          (Option.value path ~default:generated)
-  in
-  t.header ^ String.concat "" (List.map declare t.sources) ^ t.steps
+let pipeline_text (t : test) = t.steps
 
 let record_path (t : test) record =
   match String.index_opt record '[' with

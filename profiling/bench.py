@@ -32,6 +32,8 @@ go in `profiling/work/`, which git ignores; datasets there are reused.
 """
 
 import argparse
+import functools
+import json
 import os
 import shutil
 import subprocess
@@ -50,6 +52,16 @@ ENTITIES = 'default entities: {@key}={@value} separated "__"'
 OLD_ENTITIES = 'entities: {key}={value} separated "__" empty "global"'
 
 
+@functools.cache
+def modern(binary):
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "probe.spit")
+        with open(path, "w") as stream:
+            stream.write('source raw: FILE(ext: ".txt", dims: [id])\n    path: "in/{id}"\n')
+        return subprocess.run([binary, "check", path], capture_output=True).returncode == 0
+
+
+@functools.cache
 def spelling(binary):
     """How `binary` writes a default and built-in placeholders: the lines a
     pipeline starts with (the line that spells `{@entities}`, which older
@@ -67,9 +79,8 @@ def spelling(binary):
             path = os.path.join(folder, "probe.spit")
             with open(path, "w") as file:
                 file.write(
-                    "".join(line + "\n" for line in prelude)
-                    + f"{default}path: out/{{{at}product}}/{{{at}entities}}\n"
-                    "source raw [id]\npath raw: in/{id}\n"
+                    "".join(line + "\n" for line in prelude) + f"{default}path: out/{{{at}product}}/{{{at}entities}}\n"
+                    "source raw: .txt [id]\npath raw: in/{id}.txt\n"
                 )
             if subprocess.run([binary, "check", path], capture_output=True).returncode == 0:
                 return prelude, default, "{%sproduct}" % at, "{%sentities}" % at
@@ -78,12 +89,28 @@ def spelling(binary):
 
 def chain(binary, steps):
     """A pipeline of `steps` steps, each reading the one before."""
+    if modern(binary):
+        lines = [
+            'default entities: ENTITY_FORMAT(assignment: "=", separator: "__")',
+            'default path: "out/{PRODUCT()}[/{ENTITIES()}]"',
+            'default ext: ".txt"',
+            'source raw: FILE(T, ext: ".txt", dims: [sub])',
+            '    path: "in/{sub}"',
+            'operation step: (x: FILE(T, ext: ".txt")) -> FILE(T)',
+            "    command: cp {x} {output}",
+        ]
+        previous = "raw"
+        for index in range(steps):
+            lines.append(f"product p{index}: step({previous})")
+            previous = f"p{index}"
+        return "\n".join(lines) + "\n"
     prelude, default, product, entities = spelling(binary)
     lines = prelude + [
         f"{default}path: out/{product}/{entities}.txt",
-        "source raw : T [sub]",
+        "source raw: T .txt [sub]",
         "path raw: in/{sub}.txt",
         "operation step(x: T) -> T",
+        "command step: cp {x} {@output}",
     ]
     previous = "raw"
     for index in range(steps):
@@ -95,6 +122,40 @@ def chain(binary, steps):
 def study(binary, extra, ext):
     """The scaling test's pipeline, with `extra` steps after its four, and
     with `default ext:` completing the default path when `ext` is set."""
+    output = os.path.join(WORK, "results")
+    if modern(binary):
+        clean_ext = ".nii.gz" if ext else ".txt"
+        lines = [
+            f"output: {json.dumps(output)}",
+            'default entities: ENTITY_FORMAT(assignment: "=", separator: "__")',
+            'default path: "out/{PRODUCT()}[/{ENTITIES()}]"',
+            'default ext: ".txt"',
+            'source image: FILE(Image, ext: ".nii", dims: [sub, ses, run])',
+            '    path: "sub-{sub}/ses-{ses}/image_run-{run}"',
+            'source mask: FILE(Mask, ext: ".nii", dims: [sub])',
+            '    path: "sub-{sub}/mask"',
+            'source reference: FILE(Reference, ext: ".nii", dims: [sub, ses])',
+            '    path: "sub-{sub}/ses-{ses}/reference"',
+            f'operation clean: (image: FILE(Image, ext: ".nii"), mask: FILE(Mask, ext: ".nii")) -> FILE(Image, ext: "{clean_ext}")',
+            "    command: cp {image} {output}",
+            f'operation align: (image: FILE(Image, ext: "{clean_ext}"), reference: FILE(Reference, ext: ".nii")) -> FILE(Image)',
+            "    command: cp {image} {output}",
+            'operation average: (images: MANY(FILE(Image, ext: ".txt"))) -> FILE(Image)',
+            "    command: cat {images} > {output}",
+            'operation compare: (image: FILE(Image, ext: ".txt"), reference: FILE(Reference, ext: ".nii")) -> FILE(Score)',
+            "    command: cp {image} {output}",
+            'operation touch: (image: FILE(Image, ext: ".txt")) -> FILE(Image)',
+            "    command: cp {image} {output}",
+            "product cleaned: clean(image, mask)",
+            "product aligned: align(cleaned, reference)",
+            "product averaged: average(aligned[vary: [run]])",
+            "product score: compare(averaged, reference)",
+        ]
+        previous = "averaged"
+        for index in range(extra):
+            lines.append(f"product t{index}: touch({previous})")
+            previous = f"t{index}"
+        return "\n".join(lines) + "\n"
     prelude, default, product, entities = spelling(binary)
     if ext:
         lines = prelude + [f"{default}path: out/{product}/{entities}", f"{default}ext: .txt"]
@@ -117,6 +178,14 @@ def study(binary, extra, ext):
         "averaged = average(aligned @vary(run))",
         "score = compare(averaged, reference)",
     ]
+    lines += [
+        f"output: {output}",
+        "command clean: cp {image} {@output}",
+        "command align: cp {image} {@output}",
+        "command average: cat {images} > {@output}",
+        "command compare: cp {image} {@output}",
+        "command touch: cp {image} {@output}",
+    ]
     previous = "averaged"
     for index in range(extra):
         lines.append(f"t{index} = touch({previous})")
@@ -135,13 +204,9 @@ require [sub, ses] where reference count=1
 
 def recipe_for(binary):
     """Use the build's recipe syntax when comparing across the language change."""
-    with tempfile.TemporaryDirectory() as folder:
-        write(folder, "analysis.spit", "source x [s]\npath x: {s}.txt\n")
-        write(folder, "probe.spitin", "pipeline analysis.spit\nroot .\ninputs:\n    contexts: {s}\n")
-        probe = subprocess.run([binary, "check", "probe.spitin"], cwd=folder, capture_output=True)
-    if probe.returncode == 0:
-        return RECIPE
-    return RECIPE.replace("inputs:\n    contexts:", "discover sessions: [sub, ses] from dirs")
+    if modern(binary):
+        return 'pipeline: "analysis.spit"\ninputs:\n    contexts: "sub-{sub}/ses-{ses}"\nrequire: GROUPS([sub, ses], when: COUNT(image) >= 2)\nrequire: GROUPS([sub, ses], when: COUNT(reference) == 1)\n'
+    return RECIPE
 
 
 def dataset(subjects):
@@ -226,50 +291,64 @@ def compare(timed, columns, tolerance):
 
 
 def run_pipeline(args):
-    print(f"{'steps':>6}  {'build':<5} {'check':>10} {'--json':>10} {'--hovers':>10}")
+    print(f"{'steps':>6}  {'build':<5} {'check':>10}")
     timed = {}
     for steps in numbers(args.steps):
         for name, binary in builds(args):
             folder = os.path.join(WORK, f"chain-{name}-{steps}")
             write(folder, "chain.spit", chain(binary, steps))
             times = [quickest([binary, "check", "chain.spit"], folder, args.repeats)]
-            times.append(quickest([binary, "check", "chain.spit", "--json"], folder, args.repeats))
-            if spelling(binary)[2] == "{@product}":
-                hovers = [binary, "check", "chain.spit", "--json", "--hovers"]
-                times.append(quickest(hovers, folder, args.repeats))
-            cells = "".join(f"{value:>10.1f}" for value in times)
-            print(f"{steps:>6}  {name:<5}{cells}")
+            print(f"{steps:>6}  {name:<5}{times[0]:>10.1f}")
             timed[(f"{steps} steps", name)] = times
-    return compare(timed, ["check", "--json", "--hovers"], args.tolerance)
+    return compare(timed, ["check"], args.tolerance)
+
+
+def planned(text):
+    document = json.loads(text)
+    for key in ("generator", "pipeline_files", "pipeline_folder", "calls"):
+        document.pop(key, None)
+    for job in document["jobs"]:
+        job.pop("origin", None)
+    return json.dumps(document, separators=(",", ":"), sort_keys=True)
 
 
 def run_dataset(args):
-    print(f"{'subjects':>8} {'extra':>5}  {'build':<9} {'inputs':>9} {'dag':>9} {'check':>9}")
+    print(f"{'subjects':>8} {'extra':>5}  {'build':<9} {'discover':>9} {'dag':>9} {'check':>9}")
     timed = {}
     for subjects in numbers(args.subjects):
         root = dataset(subjects)
+        records = []
+        for sub in range(1, subjects + 1):
+            records.append(f"    mask[sub={sub:04}]")
+            for ses in (1, 2):
+                records.append(f"    reference[sub={sub:04},ses={ses}]")
+                records.extend(f"    image[sub={sub:04},ses={ses},run={run}]" for run in (1, 2))
+        inventory = "root " + root + "\nsources:\n" + "\n".join(records) + "\n"
         for extra in numbers(args.extra):
+            outputs = {}
             for name, binary in builds(args):
-                variants = [(name, False)]
-                if name == "new" and spelling(binary)[2] == "{@product}":
-                    variants.append(("new+ext", True))
+                variants = [(name, False)] + ([("new+ext", True)] if name == "new" else [])
                 for label, ext in variants:
                     folder = os.path.join(WORK, f"study-{label}-{subjects}-{extra}")
                     write(folder, "analysis.spit", study(binary, extra, ext))
-                    # The recipe names the dataset, and the .spitout records it.
-                    recipe = recipe_for(binary).replace("\n", f"\nroot {root}\n", 1)
+                    root_line = f"root: {json.dumps(root)}" if modern(binary) else f"root {root}"
+                    recipe = recipe_for(binary).replace("\n", f"\n{root_line}\n", 1)
                     write(folder, "dataset.spitin", recipe)
-                    inputs = [binary, "inputs", "dataset.spitin", "-o", "d.spitout"]
+                    write(folder, "d.spitout", inventory)
+                    discover = [binary, "dag", "dataset.spitin", "-o", "discovered.spitdag"]
                     dag = [binary, "dag", "analysis.spit", "d.spitout", "-o", "a.spitdag"]
                     times = [
-                        quickest(inputs, folder, args.repeats),
+                        quickest(discover, folder, args.repeats),
                         quickest(dag, folder, args.repeats),
                         quickest([binary, "check", "analysis.spit"], folder, args.repeats),
                     ]
-                    cells = "".join(f"{value:>9.1f}" for value in times)
-                    print(f"{subjects:>8} {extra:>5}  {label:<9}{cells}")
+                    with open(os.path.join(folder, "a.spitdag")) as stream:
+                        outputs[label] = planned(stream.read())
+                    print(f"{subjects:>8} {extra:>5}  {label:<9}" + "".join(f"{value:>9.1f}" for value in times))
                     timed[(f"{subjects} subjects, {extra} extra", label)] = times
-    return compare(timed, ["inputs", "dag", "check"], args.tolerance)
+            if "old" in outputs and outputs["old"] != outputs["new"]:
+                sys.exit("planned DAG differs after excluding source provenance")
+    return compare(timed, ["discover", "dag", "check"], args.tolerance)
 
 
 def run_profile(args):
@@ -286,9 +365,7 @@ def run_profile(args):
         cwd=folder,
         capture_output=True,
     )
-    report = subprocess.run(
-        ["callgrind_annotate", "--inclusive=yes", output], capture_output=True, text=True
-    ).stdout
+    report = subprocess.run(["callgrind_annotate", "--inclusive=yes", output], capture_output=True, text=True).stdout
     shown = 0
     for line in report.splitlines():
         if "caml" in line or "PROGRAM TOTALS" in line:
@@ -309,8 +386,9 @@ def main():
     parser.add_argument("--subjects", default="1000", help="dataset sizes for dataset")
     parser.add_argument("--extra", default="30", help="steps added to the dataset's pipeline")
     parser.add_argument("--repeats", type=int, default=3, help="runs per time; the quickest is kept")
-    parser.add_argument("--tolerance", type=float, default=1.3,
-                        help="with --old, how many times slower a time may be (default: 1.3)")
+    parser.add_argument(
+        "--tolerance", type=float, default=1.3, help="with --old, how many times slower a time may be (default: 1.3)"
+    )
     parser.add_argument("--top", type=int, default=30, help="functions profile prints")
     parser.add_argument("spit", nargs="*", help="after --, extra arguments to `spit check` for profile")
     args = parser.parse_args()

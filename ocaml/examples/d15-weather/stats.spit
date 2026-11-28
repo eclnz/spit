@@ -1,0 +1,25 @@
+# Shared prototype weather operations.
+check nonempty:
+    command: test -s {ARTIFACT()}
+
+operation average: (items: MANY(FILE(Mean, ext: ".txt"))) -> FILE(Mean, ext: ".txt")
+    command: awk '{ s += $1; n += 1 } END { printf "%.2f\n", s / n }' {items} > {output}
+
+operation shifted: (
+    script: FILE(Script, ext: ".py"),
+    mean: FILE(Mean, ext: ".txt"),
+    shift: FILE(Shift, ext: ".json"),
+) -> FILE(Mean, ext: ".txt")
+    command: python3 {script} {shift} {mean} > {output}
+
+operation rounded: (mean: FILE(Mean, ext: ".txt")) -> FILE(Mean, ext: ".txt")
+    command: awk '{ printf "%.1f\n", $1 }' {mean} > {output}
+
+operation what_if: (
+    script: FILE(Script, ext: ".py"),
+    mean: FILE(Mean, ext: ".txt"),
+    shift: FILE(Shift, ext: ".json"),
+) -> (result: FILE(Mean, ext: ".txt"))
+    steps:
+        product moved: shifted(script, mean, shift)
+        product result: rounded(moved)

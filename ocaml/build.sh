@@ -31,7 +31,8 @@ compile() {
 }
 for build_source in \
     src/syntax/ast src/syntax/source src/syntax/diagnostics src/syntax/span \
-    src/syntax/shape src/syntax/pattern src/syntax/grammar src/syntax/scope src/syntax/layout src/syntax/template src/syntax/parser \
+    src/syntax/syntax_tree src/syntax/lexer src/syntax/expression src/syntax/entries \
+    src/syntax/shape src/syntax/placeholder src/syntax/pattern src/syntax/grammar src/syntax/schema src/syntax/scope src/syntax/layout src/syntax/template src/syntax/pipeline_lower src/syntax/parser \
     src/output/json; do
     compile "$build_source"
 done
@@ -40,7 +41,7 @@ compile_compiler() {
         src/problem src/data src/compile/types src/compile/rename src/compile/loader \
         src/compile/scalar src/compile/calculation src/compile/execution \
         src/compile/expand src/compile/selection src/compile/command_check src/compile/check_definition src/compile/check \
-        src/plan/inventory src/plan/resolve src/bind/paths src/bind/path_check src/bind/command src/bind/artifact_check src/plan/recipe_rules src/plan/recipe src/plan/discovery src/plan/tool_env src/output/blob src/output/dag \
+        src/plan/inventory src/plan/resolve src/bind/paths src/bind/path_check src/bind/command src/bind/artifact_check src/plan/recipe_rules src/plan/recipe_syntax src/plan/recipe src/plan/discovery src/plan/tool_env src/output/blob src/output/dag \
         src/driver; do
         compile "$build_source"
     done
@@ -48,8 +49,8 @@ compile_compiler() {
 case "$build_target" in
     spit) compile_compiler; compile bin/options; compile bin/spit ;;
     plan_tests) compile_compiler; compile tests/plan_support; compile tests/resolution_tests; compile tests/matching_tests; compile tests/output_tests; compile tests/shape_tests; compile tests/path_tests; compile tests/entity_tests; compile tests/companion_tests; compile tests/folder_tests; compile tests/review_tests; compile tests/input_rule_tests; compile tests/plan_tests ;;
-    parse) compile src/output/syntax_json; compile bin/parse ;;
-    parser_tests) compile src/output/syntax_json; compile tests/parser_tests ;;
+    parse) compile src/output/syntax_json; compile src/output/document_json; compile bin/parse ;;
+    parser_tests) compile src/output/syntax_json; compile src/output/document_json; compile tests/parser_tests ;;
 esac
 set --
 for build_module in $build_objects; do

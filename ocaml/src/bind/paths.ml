@@ -32,9 +32,8 @@ let prepare product generated =
   let extension =
     match (declared, !specific, generated) with
     | Some ext, _, _ -> Some ext
-    | None, Some _, _ | None, None, false -> None
-    | None, None, true when file -> !extension
-    | None, None, true -> None
+    | None, _, true when file -> !extension
+    | None, _, _ -> None
   in
   Ok { product; pattern; extension; format = !format; keys }
 
@@ -111,7 +110,6 @@ let entities_format rule symbols entities =
   | None when Array.length entities = 0 -> Ok ""
   | None -> error ~span:rule.pattern.span (Problem.Entities_without_format rule.product.name)
   | Some format ->
-      let reserved = reserved format in
       let* parts =
         read_list
           (fun (dim, value) ->
@@ -120,8 +118,8 @@ let entities_format rule symbols entities =
             let+ text, _ =
               render_parts
                 (function
-                  | Entity_key -> Ok (Some (encode ~reserved key))
-                  | Entity_value -> Ok (Some (encode ~reserved (symbol_text symbols value)))
+                  | Entity_key -> Ok (Some key)
+                  | Entity_value -> Ok (Some (symbol_text symbols value))
                   | _ -> error ~span:format.span (Problem.Entity_format_invalid rule.product.name))
                 format.pattern.segments
             in
@@ -168,7 +166,7 @@ let render ?refer rule symbols entities =
         Ok
           (Option.bind (Hashtbl.find_opt symbols.ids name) (fun dim ->
                Option.map
-                 (fun (_, value) -> encode (symbol_text symbols value))
+                 (fun (_, value) -> symbol_text symbols value)
                  (Array.find_opt (fun (d, _) -> d = dim) entities)))
     | Entity_key | Entity_value ->
         error ~span:rule.pattern.span (Problem.Path_placeholder_invalid rule.product.name)
@@ -243,11 +241,20 @@ let bind ?(found = []) resolved =
       | None, Some path -> Ok path
       | _ -> render ~refer rule checked.symbols artifact.entities
     in
-    if Hashtbl.mem used path then
-      error (Problem.Path_collision { product = rule.product.name; path })
-    else (
-      Hashtbl.add used path ();
-      Ok path)
+    let label =
+      rule.product.name ^ "["
+      ^ String.concat ","
+          (List.map
+             (fun (dim, value) ->
+               symbol_text checked.symbols dim ^ "=" ^ symbol_text checked.symbols value)
+             (Array.to_list artifact.entities))
+      ^ "]"
+    in
+    match Hashtbl.find_opt used path with
+    | Some first -> error (Problem.Path_collision { product = label; path; first })
+    | None ->
+        Hashtbl.add used path label;
+        Ok path
   in
   let+ paths = read_list bind_artifact (Array.to_list resolved.artifacts) in
   Array.of_list paths

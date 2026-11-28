@@ -380,9 +380,11 @@ let write ?(tools = []) ?(reviews = []) ?(removed = []) resolved paths ~root ~ou
     read_list
       (fun (product : product) ->
         let record = "screens/" ^ product.path_name ^ ".csv" in
-        if Array.mem record paths then
-          error (Problem.Path_collision { product = product.name; path = record })
-        else Ok (product.name, Text record))
+        match Array.find_index (( = ) record) paths with
+        | Some index ->
+            let first = (Data.product resolved.checked resolved.artifacts.(index).product).name in
+            error (Problem.Path_collision { product = product.name; path = record; first })
+        | None -> Ok (product.name, Text record))
       screen_products
   in
   Ok

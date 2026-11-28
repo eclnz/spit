@@ -338,7 +338,7 @@ let operation_target_name = function
   | Calculate (Named_operation name, _)
   | Resources (Named_operation name, _)
   | Uses (Named_operation name, _)
-  | Anchored (Named_operation name)
+  | Anchored (Named_operation name, _)
   | Gate (_, Input_of (name, _), _)
   | Gate (_, Output_of (name, _), _) ->
       Some name
@@ -367,7 +367,7 @@ let required_setting selected_operations selected_sources (s : Setting.t located
       | Resources (Every_operation, _)
       | Verify (Every_operation, _)
       | Calculate (Every_operation, _)
-      | Anchored Every_operation ->
+      | Anchored (Every_operation, _) ->
           true
       | _ -> false)
 

@@ -16,14 +16,17 @@ let run_file path =
       let channel = open_in_bin path in
       Fun.protect ~finally:(fun () -> close_in channel) (fun () -> read channel)
   in
-  let pipeline, diagnostics = Parser.parse source in
+  let kind =
+    match Filename.extension path with
+    | ".spitin" -> Schema.Recipe
+    | ".spitenv" -> Schema.Environment
+    | _ -> Schema.Pipeline
+  in
+  let document = Parser.document ~kind source in
   print_endline
     (Json.to_string
-       (Json.Object
-          [
-            ("file", Json.Text path); ("result", Syntax_json.result ~source (pipeline, diagnostics));
-          ]));
-  diagnostics = []
+       (Json.Object [ ("file", Json.Text path); ("result", Document_json.result ~source document) ]));
+  document.diagnostics = []
 
 let () =
   let files =

@@ -3,43 +3,77 @@ open Span
 
 let read_expansion input =
   let invalid () = at input (Invalid_placeholder (text input)) in
-  let builtin = starts "@" input in
-  let first = if builtin then drop 1 input else input in
-  let* () = if empty first || whitespace first.source.[first.start] then invalid () else Ok () in
-  let* name, rest = name_prefix (if builtin then drop 1 input else input) in
-  let* name =
-    if builtin && is_token "here" name then Ok "here" else check_name "a placeholder" name
-  in
-  if empty rest then Ok (if builtin then Builtin name else Port name)
-  else if builtin && starts "(" rest then
-    let* args = enclosed '(' ')' rest in
-    match (name, args) with
-    | ("join" | "list"), [ arg ] ->
-        let+ arg = check_name "an input port" arg in
-        Function (name, [ arg ])
-    | "scalar", arg :: options ->
-        let* arg = check_name "an input port" arg in
-        let option input =
-          let* key, value = separated "=" input in
-          let* _ = check_name "a scalar option" key in
-          if empty value then at value Empty_value else Ok (text input)
-        in
-        let+ options = read_list option options in
-        Function (name, arg :: options)
-    | _ -> invalid ()
-  else if starts "$" rest then
-    let* property = check_name "an output property" (drop 1 rest) in
-    if ((not builtin) || name = "output") && List.mem property [ "dir"; "stem"; "prefix" ] then
-      Ok (Property ((if builtin then "@" else "") ^ name, property))
-    else invalid ()
-  else if (not builtin) && starts "[" rest then
-    let* dimensions = enclosed '[' ']' rest in
-    match dimensions with
-    | [ dim ] ->
-        let+ dimension = check_name "a dimension" dim in
-        Dimension (name, dimension)
-    | _ -> invalid ()
-  else invalid ()
+  let* expr = Placeholder.read input in
+  let open Syntax_tree in
+  match expr.node with
+  | Name _ -> (
+      match Placeholder.simple expr with
+      | Some "output" -> Ok (Builtin "output")
+      | Some name -> Ok (Port name)
+      | None -> invalid ())
+  | Call ({ node = Name name; _ }, args) -> (
+      let only keys = List.for_all (fun k -> List.mem k keys) (Placeholder.keys args) in
+      let positional = List.filter (fun (a : argument) -> a.key = None) args in
+      let port () =
+        match positional with [ { value; _ } ] -> Placeholder.simple value | _ -> None
+      in
+      let value_of (value : expr) =
+        match value.node with
+        | Call ({ node = Name "VALUE"; _ }, inner) -> (
+            match
+              (List.filter (fun (a : argument) -> a.key = None) inner, Placeholder.named "dim" inner)
+            with
+            | [ { value = subject; _ } ], Some dim when Placeholder.keys inner = [ "dim" ] -> (
+                match (Placeholder.simple subject, Placeholder.simple dim) with
+                | Some subject, Some dim -> Some (subject, dim)
+                | _ -> None)
+            | _ -> None)
+        | _ -> None
+      in
+      match name with
+      | "CORES" when args = [] -> Ok (Builtin "cores")
+      | "HERE" when args = [] -> Ok (Builtin "here")
+      | "ARTIFACT" when args = [] -> Ok (Builtin "path")
+      | ("DIR" | "STEM" | "PREFIX") when only [] -> (
+          match port () with
+          | Some port -> Ok (Property (port, String.lowercase_ascii name))
+          | None -> invalid ())
+      | "VALUE" -> (
+          match value_of expr with
+          | Some (port, dim) -> Ok (Dimension (port, dim))
+          | None -> invalid ())
+      | "LIST" when only [] -> (
+          match port () with Some port -> Ok (Function ("list", [ port ])) | None -> invalid ())
+      | "JOIN" when only [ "separator" ] -> (
+          let separator =
+            match Placeholder.named "separator" args with
+            | None -> Some ","
+            | Some { node = String text; _ } -> Some text
+            | Some _ -> None
+          in
+          match (positional, separator) with
+          | [ { value; _ } ], Some separator -> (
+              match (Placeholder.simple value, value_of value) with
+              | Some port, _ -> Ok (Function ("join", [ port; separator ]))
+              | None, Some (port, dim) -> Ok (Function ("join_values", [ port; dim; separator ]))
+              | None, None -> invalid ())
+          | _ -> invalid ())
+      | "SCALAR" when only [ "min"; "max" ] -> (
+          let bound key =
+            match Placeholder.named key args with
+            | None -> Ok []
+            | Some { node = Number n; _ } -> Ok [ key ^ "=" ^ n ]
+            | Some { node = Unary ("-", { node = Number n; _ }); _ } -> Ok [ key ^ "=-" ^ n ]
+            | Some _ -> invalid ()
+          in
+          match port () with
+          | Some port ->
+              let* minimum = bound "min" in
+              let+ maximum = bound "max" in
+              Function ("scalar", (port :: minimum) @ maximum)
+          | None -> invalid ())
+      | _ -> invalid ())
+  | _ -> invalid ()
 
 type scanner = {
   input : span;
@@ -159,28 +193,11 @@ let expansion state =
       state.cursor <- finish;
       state.text_start <- finish
 
-let function_expansion state =
-  begin_word state;
-  flush_text state;
-  let input = slice state.cursor state.input.finish state.input in
-  let parsed =
-    let* _, arguments = read_until 0 [ "(" ] input in
-    let* _, rest = read_delimited 0 '(' ')' arguments in
-    let* value = read_expansion (slice input.start rest.start input) in
-    Ok (value, rest.start)
-  in
-  match parsed with
-  | Error problem -> state.problem <- Some problem
-  | Ok (value, finish) ->
-      state.parts <- Expand { span = slice input.start finish input; value } :: state.parts;
-      state.cursor <- finish;
-      state.text_start <- finish
-
 let starts_expansion state =
   let input = state.input and i = state.cursor in
   (i = input.start || input.source.[i - 1] <> '$')
   && i + 1 < input.finish
-  && (name_char input.source.[i + 1] || input.source.[i + 1] = '@')
+  && name_char input.source.[i + 1]
 
 let ordinary state c =
   if c = '\n' && state.quote = None then (
@@ -194,12 +211,6 @@ let ordinary state c =
       state.cursor <- state.cursor + 1
     done
   else if c = '{' && starts_expansion state then expansion state
-  else if
-    c = '@'
-    && List.exists
-         (fun name -> starts_at ("@" ^ name ^ "(") state.cursor state.input)
-         [ "scalar"; "join"; "list" ]
-  then if state.quote = None then function_expansion state else literal state c
   else literal state c
 
 let scan_character state =

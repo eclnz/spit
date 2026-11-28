@@ -28,7 +28,6 @@ let verify_access context expansion =
 
 let property context name property =
   let outputs = context.outputs in
-  let name = if name = "@output" then "output" else name in
   match output context name with
   | None -> error (Problem.Property_on_input name)
   | Some index -> (
@@ -59,7 +58,17 @@ let check_expansion context expansion =
         ->
           Ok ()
       | _ -> error (Problem.Projection_missing name))
-  | Function (("join" | "list"), [ name ]) -> (
+  | Function ("join_values", [ name; dim; _ ]) -> (
+      match input context name with
+      | Some index
+        when context.params.(index).many
+             && Array.exists
+                  (fun d -> symbol_text context.symbols d = dim)
+                  context.input_dims.(index) ->
+          Ok ()
+      | Some index when not context.params.(index).many -> error (Problem.Collection_function name)
+      | _ -> error (Problem.Projection_missing name))
+  | Function ("list", [ name ]) | Function ("join", [ name; _ ]) -> (
       match input context name with
       | Some index when context.params.(index).many -> Ok ()
       | _ -> error (Problem.Collection_function name))

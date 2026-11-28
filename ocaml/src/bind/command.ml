@@ -78,7 +78,7 @@ let here context =
 let property context name property =
   let paths = context.paths in
   let open Json in
-  let* id, output = find_output context (if name = "@output" then "output" else name) in
+  let* id, output = find_output context name in
   let path = paths.(Artifact_id.index id) in
   let* value =
     match property with
@@ -122,7 +122,7 @@ let dimension context name dimension =
   in
   Ok (values, params.(index).many)
 
-let collection context name port =
+let collection context name port separator =
   let paths = context.paths and params = context.params in
   let open Json in
   let* index, ids = input context port in
@@ -133,7 +133,7 @@ let collection context name port =
     in
     let fields = [ (name, paths); ("port", Number index) ] in
     Ok
-      ( [ [ Object (if name = "join" then fields @ [ ("separator", Text ",") ] else fields) ] ],
+      ( [ [ Object (if name = "join" then fields @ [ ("separator", Text separator) ] else fields) ] ],
         false )
 
 let scalar context name options =
@@ -165,7 +165,17 @@ let expand context = function
   | Builtin "here" -> here context
   | Property (name, kind) -> property context name kind
   | Dimension (name, dim) -> dimension context name dim
-  | Function ((("join" | "list") as name), [ port ]) -> collection context name port
+  | Function ("list", [ port ]) -> collection context "list" port ","
+  | Function ("join", [ port; separator ]) -> collection context "join" port separator
+  | Function ("join_values", [ port; dim; separator ]) ->
+      let* values, _ = dimension context port dim in
+      let text = function
+        | Json.Text t -> t
+        | Json.Object fields -> (
+            match List.assoc_opt "member" fields with Some (Json.Text t) -> t | _ -> "")
+        | _ -> ""
+      in
+      Ok ([ [ Json.Text (String.concat separator (List.map text (List.concat values))) ] ], false)
   | Function ("scalar", name :: options) -> scalar context name options
   | Function _ -> error Problem.Function_unknown
   | Builtin name -> error (Problem.Builtin_unknown name)

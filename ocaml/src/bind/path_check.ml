@@ -157,7 +157,10 @@ let coverage checked known (product : product) (prepared : Paths.rule) =
            { product = product.name; dim = name; own_rule = specific product })
   | _ -> (
       let entities = uses Entity_names parts in
-      if entities && dims = [] then error ~span (Problem.Entities_without_dimensions product.name)
+      if product.stage = [] && uses Stage_name parts then
+        error ~span (Problem.Stage_outside_group product.name)
+      else if entities && dims = [] then
+        error ~span (Problem.Entities_without_dimensions product.name)
       else
         match List.filter (fun dim -> not (List.mem dim (names parts))) dims with
         | dim :: _ when (not entities) && references parts = [] ->
@@ -230,10 +233,10 @@ let template checked (product : product) =
                | Pattern_value { value = Dimension_name (name, _); _ } -> "{" ^ name ^ "}"
                | Pattern_value { value = Product_name; _ } -> product.path_name
                | Pattern_value { value = Stage_name; _ } -> String.concat "/" product.stage
-               | Pattern_value { value = Entity_names; _ } -> "{@entities}"
-               | Pattern_value { value = Artifact_property (name, Dir); _ } -> "{" ^ name ^ "$dir}"
+               | Pattern_value { value = Entity_names; _ } -> "{ENTITIES()}"
+               | Pattern_value { value = Artifact_property (name, Dir); _ } -> "{DIR(" ^ name ^ ")}"
                | Pattern_value { value = Artifact_property (name, Stem); _ } ->
-                   "{" ^ name ^ "$stem}"
+                   "{STEM(" ^ name ^ ")}"
                | Pattern_value { value = Entity_key | Entity_value; _ } | Pattern_optional _ -> "")
              parts)
       in

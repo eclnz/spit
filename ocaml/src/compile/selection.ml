@@ -57,7 +57,7 @@ let read_annotation context annotations (annotation : iteration located) =
 let validate_annotations context annotations span =
   let pinned d = List.mem_assoc d annotations.filters in
   let used =
-    Array.to_list annotations.varying @ Array.to_list annotations.each
+    Array.to_list annotations.each
     @ Option.fold ~none:[] ~some:(fun (d, _) -> [ d ]) annotations.pick
   in
   let* () =

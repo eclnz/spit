@@ -1,29 +1,266 @@
 open Ast
-open Span
-open Parser
+module T = Syntax_tree
 
-let span source = { source; start = 0; finish = String.length source }
+let check value message = if not value then failwith message
 
-let success = function
-  | Ok value -> value
-  | Error d -> failwith (Diagnostics.render_problem d.problem)
+let valid ?(kind = Schema.Pipeline) source =
+  let document = Parser.document ~kind source in
+  if document.diagnostics <> [] then
+    failwith (Json.to_string (Document_json.result ~source document));
+  document
 
-let failure = function Error _ -> () | Ok _ -> failwith "expected a diagnostic"
+let invalid ?(kind = Schema.Pipeline) source fragment =
+  let document = Parser.document ~kind source in
+  check (document.diagnostics <> []) ("expected an error: " ^ source);
+  check
+    (List.exists
+       (fun (d : diagnostic) ->
+         let message = Diagnostics.render_problem d.problem in
+         let n = String.length fragment in
+         let rec contains i =
+           i + n <= String.length message && (String.sub message i n = fragment || contains (i + 1))
+         in
+         contains 0)
+       document.diagnostics)
+    ("missing diagnostic fragment: " ^ fragment ^ " in " ^ source ^ " -> "
+    ^ Json.to_string (Document_json.result ~source document));
+  document
 
-let valid source =
-  let pipeline, diagnostics = parse source in
-  if diagnostics <> [] then
-    failwith (Json.to_string (Json.list (Syntax_json.diagnostic (Source.index source)) diagnostics));
-  pipeline
+let source = "source reading: FILE(Readings, ext: \".csv\", dims: [site, day])\n"
 
-let invalid source =
-  let _, diagnostics = parse source in
-  if diagnostics = [] then failwith ("expected diagnostics: " ^ source);
-  diagnostics
+let operation =
+  "operation clean: (days: MANY(FILE(Readings, ext: \".csv\"), min: 2), offset: FILE(Offset, ext: \
+   \".txt\")) -> FILE(Readings, ext: \".csv\")\n\
+  \    command: clean {days} {offset} {output}\n"
 
-let artifact_names scope = List.map (fun (a : artifact) -> a.name) scope.artifacts
+let test_values () =
+  ignore
+    (valid (source ^ operation ^ "product cleaned: clean(reading[vary: [day]], calibration)\n"));
+  ignore
+    (valid "type: Pair($Left, $Right)\nsource x: FILE(Pair(Mean, Box(Mean)), ext: \".nii.gz\")\n");
+  ignore
+    (valid
+       "default entities: ENTITY_FORMAT(assignment: \"=\", separator: \"_\", labels: {site: \
+        \"place\"})\n\
+        default path: \"[{STAGE()}/]{PRODUCT()}[/{ENTITIES()}]\"\n\
+        default check: [stats.nonempty, rows(5)]\n\
+        default uses: [awk, !python]\n");
+  List.iter
+    (fun value -> ignore (invalid ("source x: " ^ value) ""))
+    [
+      "Readings"; "FILE(Readings)"; "FILE(Readings, '.csv')"; "MANY(FILE(Readings, ext: \".csv\"))";
+    ];
+  ignore (invalid "source x: FILE(Readings, ext: \".csv\", ext: \".tsv\")" "supplied twice");
+  ignore (invalid "source x: FILE(ext: \".csv\", Readings)" "positional arguments");
+  ignore (invalid "source x: FILE(Readings, ext: \".csv\", colour: \"blue\")" "unknown argument");
+  ignore (invalid "source x: FILE(Readings, ext: \".csv\", check: okay)" "expected a list");
+  ignore
+    (invalid
+       "default entities: ENTITY_FORMAT(assignment: \"=\", separator: \"_\", labels: {site: place})"
+       "quoted text");
+  ignore (invalid "product x: f(reading[where: {site: dune}])" "quoted text");
+  ignore (valid "product x: f(reading[where: {site: \"dune\", run: 2}])");
+  ignore (valid "product x: f(reading[where: {run: \"01\"}])");
+  ignore (invalid "product x: f(reading[where: {run: 01}])" "leading zeros");
+  ignore (invalid "product x: f(reading[where: {site: \"a\", site: \"b\"}])" "supplied twice");
+  ignore
+    (invalid "source x: FILE(T, ext: \".csv\", check: [okay])\n    check: [other]" "unknown child");
+  ignore (invalid "source x: FILE(Readings, \".csv\")" "one positional subject");
+  ignore
+    (valid
+       "operation f: (x: FILE(T, ext: [\".txt\", \".csv\"])) -> FILE(T)\n\
+       \    command: cp {x} {output}");
+  ignore (invalid "source x: FILE(T, ext: [\".txt\", \".csv\"])" "quoted text");
+  ignore
+    (invalid "operation f: (x: FILE(T, ext: [])) -> FILE(T)\n    command: cp {x} {output}"
+       "at least one");
+  ignore (invalid "stage s:\n    source x: FILE(T, ext: \".csv\")" "file level");
+  ignore
+    (invalid
+       "operation f: (x: FILE(T, ext: \".txt\")) -> FILE(T)\n\
+       \    command: cp {x} {output}\n\
+       \    resources: {cores: 2}"
+       "unknown child");
+  ignore
+    (valid
+       "operation f: (x: FILE(T, ext: \".txt\")) -> FILE(T)\n\
+       \    command: cp {x} {output}\n\
+       \    cores: 2\n\
+       \    memory: \"1G\"");
+  ignore (valid "default cores: 2\ndefault memory: \"1G\"");
+  ignore (invalid "default path: PRODUCT()" "quoted template")
 
-let check condition message = if not condition then failwith message
+let test_layout () =
+  ignore
+    (valid
+       "operation clean: (\n\
+       \    day: FILE(\n\
+       \        Readings,\n\
+       \        ext: \".csv\",\n\
+       \    ),\n\
+        ) -> FILE(Readings, ext: \".csv\")\n\
+       \    command: cp {day} {output}\n");
+  ignore
+    (valid
+       "source:\n\
+       \    reading: FILE(Readings, ext: \".csv\")\n\
+       \        path: \"{site}/{day}\"\n\
+        product:\n\
+       \    mean: average(reading[vary: [day]])\n");
+  ignore (valid "default:\n    ext: \".txt\"\n    check: [okay]\n");
+  ignore
+    (valid
+       "operation:\n\
+       \    copy: (x: FILE(Text, ext: \".txt\")) -> FILE(Text)\n\
+       \        command: cp {x} {output}\n");
+  ignore (invalid "source a: FILE(T, ext: \".csv\")\n\tpath: \"x\"" "tabs");
+  ignore (invalid "root: \"a\"\nroot: \"b\"" "supplied twice");
+  ignore
+    (invalid "source a: FILE(T, ext: \".csv\")\n    path: \"a\"\n    path: \"b\"" "supplied twice");
+  ignore (valid "source x: FILE(T, ext: \".csv\") # trailing comment\n# full-line comment\n");
+  ignore (valid "source x: FILE(T, # argument comment\n    ext: \".csv\",\n)\n")
+
+let test_expressions () =
+  let document =
+    valid
+      "operation calc: (a: FILE(Mean, ext: \".txt\"), b: FILE(Mean, ext: \".txt\")) -> FILE(Mean)\n\
+      \    calculate: ROUND(a + b * 2, digits: 2)\n"
+  in
+  let child = List.hd (List.hd document.entries).children in
+  (match (Schema.entry_value child).node with
+  | T.Call (_, [ { value = { node = Binary ("+", _, { node = Binary ("*", _, _); _ }); _ }; _ }; _ ])
+    ->
+      ()
+  | _ -> failwith "arithmetic precedence");
+  ignore
+    (valid ~kind:Schema.Recipe
+       "pipeline: \"p.spit\"\nrequire: GROUPS([site], when: COUNT(reading) >= 2)\n");
+  ignore
+    (invalid ~kind:Schema.Recipe "require: GROUPS([site], when: 1 < 2 < 3)" "cannot be chained");
+  ignore
+    (invalid "operation f: (x: FILE(T, ext: \".txt\")) -> FILE(T)\n    calculate: \"a\"" "numeric");
+  ignore
+    (invalid
+       "operation f: (x: FILE(T, ext: \".txt\")) -> FILE(T)\n    command: echo x\n    calculate: 1"
+       "exactly one");
+  ignore
+    (invalid "operation f: (x: FILE(T)) -> FILE(T)\n    command: cp {x} {output}"
+       "extension explicitly")
+
+let test_selectors_and_steps () =
+  List.iter
+    (fun selection -> ignore (valid ("product x: f(" ^ selection ^ ")")))
+    [
+      "reading[where: {day: \"2025-01-05\"}, vary: [day]]";
+      "reading[vary: [day], where: {day: \"2025-01-05\"}]";
+      "model[each: [scenario]]";
+      "calibration[same: [site]]";
+      "reading[first: day]";
+    ];
+  ignore (invalid "product x: clean(thin(reading), calibration)" "cannot nest");
+  ignore (invalid "product x: f(reading[vary: [day], vary: [site]])" "supplied twice");
+  ignore (invalid "product x: f(reading[same: [site], first: day])" "conflicting");
+  ignore
+    (valid
+       "operation composite: (x: FILE(T, ext: \".txt\")) -> (result: FILE(T))\n\
+       \    steps:\n\
+       \        product mid: f(x)\n\
+       \        product result: g(mid)\n");
+  ignore (invalid "product x: f(reading[sort: [day]])" "unknown selection key");
+  ignore (invalid "product x: f(clean(y)[vary: [day]])" "expected");
+  ignore (valid "product a, b: split(x)\n    outputs:\n        b:\n            path: \"extra\"\n");
+  ignore
+    (invalid "product a, b: split(x)\n    outputs:\n        absent:\n            path: \"extra\""
+       "unknown bound output")
+
+let test_strings () =
+  let value raw =
+    let document = valid ("root: " ^ raw) in
+    Schema.text_value (Schema.entry_value (List.hd document.entries))
+  in
+  check (value {|"a\n\t\"\\\/"|} = "a\n\t\"\\/") "JSON escapes";
+  check (value {|"\u0061\uD83D\uDE00"|} = "a\240\159\152\128") "Unicode surrogate pair";
+  List.iter
+    (fun raw -> ignore (invalid ("root: " ^ raw) ""))
+    [ {|"\x20"|}; {|"\uDE00"|}; {|"\uD83Dx"|}; {|"unclosed|}; "\"line\nbreak\"" ];
+  ignore (valid "root: \"a#b\" # comment")
+
+let test_shell () =
+  let text =
+    "operation copy: (x: FILE(Text, ext: \".txt\")) -> FILE(Text)\n\
+    \    command:\n\
+    \        # shell comment\n\
+    \        cat <<EOF\n\
+    \          indented text [ { \"\n\
+    \        EOF\n\n\
+    \        echo done  \n\
+     product copied: copy(raw)\n"
+  in
+  let document = valid text in
+  let shell = Option.get (List.hd (List.hd document.entries).children).shell in
+  check
+    (shell.payload = "# shell comment\ncat <<EOF\n  indented text [ { \"\nEOF\n\necho done  \n")
+    "opaque shell and indentation";
+  check (List.length document.entries = 2) "shell block ends at declaration";
+  let inline = valid "operation x: () -> FILE(Text)\n    command: echo # shell comment [ {\n" in
+  let shell = Option.get (List.hd (List.hd inline.entries).children).shell in
+  check (shell.payload = "echo # shell comment [ {") "inline shell is opaque";
+  ignore
+    (valid "operation x: () -> FILE(Text)\n    verify: test -s input\n    command: echo okay\n")
+
+let test_locations_and_recovery () =
+  let text = "source broken: FILE(T, ext: \".csv\"]\nsource kept: FILE(T, ext: \".txt\")\n" in
+  let document = invalid text "mismatched" in
+  check (List.length document.entries = 1) "recover after a broken header";
+  check
+    ((List.hd document.entries).names |> List.hd |> fun n -> n.value = "kept")
+    "kept declaration";
+  let d = List.hd document.diagnostics in
+  check (d.span.source == text && Span.text d.span = "]") "original diagnostic span";
+  check (Source.position (Source.index text) d.span.start = (1, 35)) "diagnostic line and column";
+  let text = "source bad: FILE(\n    T,\nsource kept: FILE(T, ext: \".csv\")\n" in
+  let document = invalid text "unclosed" in
+  check (List.length document.entries = 1) "recover after an unclosed value";
+  ignore (invalid "product x = f(raw)" "expected");
+  ignore (invalid "operation f(x: Mean) -> Mean" "expected");
+  ignore (invalid "root data" "expected")
+
+let test_file_kinds () =
+  ignore
+    (valid ~kind:Schema.Recipe
+       "pipeline: \"p.spit\"\n\
+        inputs:\n\
+       \    reading: \"{site}/*\"\n\
+        exclude: reading[where: {site: \"dune\"}]\n\
+       \    reason: \"sensor # failure\"\n\
+        require: GROUPS([site], when: HAS(reading, {day: \"2025-01-05\"}))\n\
+        prefer: \"*/calibration.txt\"\n\
+        review looked_at: \"reviews.csv\"\n");
+  ignore
+    (valid ~kind:Schema.Environment
+       "tools:\n\
+       \    awk: IDENTITY(\"system-awk\")\n\
+       \    python: PROBE([\"python3\", \"--version\"])\n");
+  ignore (invalid ~kind:Schema.Environment "tools:\n    python: PROBE([])" "program");
+  ignore (invalid ~kind:Schema.Environment "tools:\n    python: PROBE([python3])" "quoted text");
+  ignore
+    (invalid ~kind:Schema.Environment "tools:\n    awk: IDENTITY(\"a\")\n    awk: IDENTITY(\"b\")"
+       "supplied twice")
+
+let test_scale () =
+  let source =
+    String.concat "\n" (List.init 100000 (fun i -> "product p" ^ string_of_int i ^ ": f(raw)"))
+  in
+  check (List.length (valid source).entries = 100000) "100,000 flat declarations";
+  let nested = String.concat "" (List.init 150 (fun _ -> "Box(")) ^ "Mean" ^ String.make 150 ')' in
+  ignore (invalid ("source x: FILE(" ^ nested ^ ", ext: \".txt\")") "128");
+  let stages =
+    String.concat "\n"
+      (List.init 140 (fun i -> String.make (i * 4) ' ' ^ "stage s" ^ string_of_int i ^ ":"))
+  in
+  ignore (invalid stages "128");
+  let expression = String.concat "+" (List.init 10000 (fun _ -> "1")) in
+  ignore (invalid ("operation x: () -> FILE(T)\n    calculate: " ^ expression) "128")
 
 let read_file path =
   let channel = open_in_bin path in
@@ -31,505 +268,31 @@ let read_file path =
     ~finally:(fun () -> close_in channel)
     (fun () -> really_input_string channel (in_channel_length channel))
 
-let diagnostic_line (d : diagnostic) =
-  fst (Source.position (Source.index d.span.source) d.span.start)
-
-let test_delimiters_and_recovery () =
-  let inside, remaining = success (read_delimited 0 '(' ')' (span "(x)[y]")) in
-  check (text inside = "x" && text remaining = "[y]") "delimiter remainder";
-  List.iter (fun s -> check (success (comma_list (span s)) = []) "empty list") [ ""; " "; "\n" ];
-  List.iter (fun s -> failure (comma_list (span s))) [ ","; ",x"; "x,"; "x,,y"; "x, ,y" ];
-  check
-    (List.map text (success (comma_list (span "\"x,y\", g(a,b)"))) = [ "\"x,y\""; "g(a,b)" ])
-    "nested commas";
-  List.iter (fun s -> failure (read_delimited 0 '(' ')' (span s))) [ "([x))"; "(x]"; "([x)"; "(x" ];
-  let source = "product malformed = f([x))\nsource kept: Mean\n" in
-  let pipeline, diagnostics = parse source in
-  check (artifact_names pipeline.global = [ "kept" ]) "recovery after brackets";
-  (match diagnostics with
-  | [ { span = location; problem = Unexpected_closing ')' } ] ->
-      check
-        (text location = ")"
-        && location.start = String.index source ')'
-        && location.source == source)
-        "original source location"
-  | _ -> failwith "unexpected bracket diagnostics");
-  List.iter
-    (fun expression ->
-      let p, ds = parse ("product bad = " ^ expression ^ "\nsource kept: Mean") in
-      check
-        (List.length ds = 1 && artifact_names p.global = [ "kept" ])
-        "malformed argument recovery")
-    [ "f(x,,y)"; "f(,)"; "f(x,)"; "f(,x)" ];
-  List.iter (fun e -> ignore (valid ("product accepted = " ^ e))) [ "f()"; "f(x)"; "f(x, y)" ];
-  ignore (invalid "product alias = existing");
-  ignore (invalid "product missing = ");
-  ignore (invalid "product a = f(x) trailing");
-  ignore (invalid "product a = f(a<b)")
-
-let test_types_and_annotations () =
-  let p = valid "operation tested(x: Mean @check(test(\"a->b\"))) -> Mean" in
-  check
-    (List.exists
-       (fun (s : Setting.t located) ->
-         match s.value with
-         | Setting.Gate (_, Input_of ("tested", "x"), [ gate ]) -> gate.args = [ "\"a->b\"" ]
-         | _ -> false)
-       p.global.settings)
-    "quoted arrow";
-  List.iter
-    (fun value -> ignore (valid ("source raw: Mean @check(compare(" ^ value ^ "))")))
-    [ "a<b"; "A<B" ];
-  ignore (valid "calculate lower: left < right\npath raw: folder<name/file");
-  let source =
-    "operation tested(\n    x: Mean,\n    y: Mean,,\n    z: Mean\n) -> Mean\nsource kept: Mean"
-  in
-  let p, ds = parse source in
-  check (List.length ds = 1 && diagnostic_line (List.hd ds) = 3) "multiline empty item";
-  check (artifact_names p.global = [ "kept" ]) "multiline recovery";
-  List.iter
-    (fun (source, line, fragment) ->
-      match invalid source with
-      | [ d ] -> check (diagnostic_line d = line && text d.span = fragment) "annotation span"
-      | _ -> failwith "annotation diagnostic count")
-    [
-      ("operation convert(\n    input: Mean @check()\n) -> Mean", 2, "@check()");
-      ("operation convert(\n    input: Mean @check(a)\n    @check(b)\n) -> Mean", 3, "@check(b)");
-      ("type Pair<\n    $A,\n    Mean\n>", 3, "Mean");
-    ];
-  let p =
-    valid
-      "type Pair<\n    $Left,\n    $Right\n>\nsource raw: Pair<\n    Mean,\n    Box<Mean>\n> .csv"
-  in
-  check
-    (List.map (fun (t : type_def) -> (t.name, t.params)) p.type_defs
-    = [ ("Pair", [ "Left"; "Right" ]) ])
-    "generic declaration";
-  ignore (valid "operation f(x:\n# type comment\n Pair<Mean, Box<Mean>>) -> Pair<Mean, Mean>");
-  List.iter (fun t -> ignore (invalid ("source malformed: " ^ t))) [ "Mean>"; "Mean.csv" ];
-  failure (read_ref (span "one.two.three"));
-  check
-    (success (read_ref (span "one.two")) = { namespace = Some "one"; name = "two" })
-    "qualified reference";
-  check (success (check_name "an artifact" (span "_name")) = "_name") "underscore name";
-  ignore (valid "stage s:\n    source raw: Mean");
-  ignore
-    (valid
-       "source plain\n\
-        source folder: Index / [subject]\n\
-        source sidecar: Text +.txt\n\
-        path sidecar: {plain$dir}/{plain$stem}.txt");
-  let p =
-    valid "source raw: stats.Readings<Box<$Kind>> .csv\noperation f(x: stats.Mean) -> stats.Mean"
-  in
-  (match (List.hd p.global.artifacts).origin with
-  | Found { typ = Some (Named ({ namespace = Some "stats"; name = "Readings" }, [ _ ])); _ } -> ()
-  | _ -> failwith "qualified generic type");
-  ignore (valid "source raw: stats.Pair<\n    stats.Mean,\n    Box<Mean>\n> .csv")
-
-let test_scripts_and_jobs () =
-  let p = valid "command script:\n    # first\n    echo   hi\n\n    # last\nsource kept: Mean" in
-  check
-    (List.filter_map
-       (fun (s : Setting.t located) ->
-         match s.value with
-         | Setting.Command (Named_operation "script", script) ->
-             Some (Syntax_json.script_lines script)
-         | _ -> None)
-       p.global.settings
-    = [ [ "# first"; "echo   hi"; ""; "# last" ] ])
-    "lossless script";
-  let p =
-    valid
-      "operation split(x: Mean @check(okay)) -> (left: Mean @check(okay), right: Mean)\n\
-       product a, b = split(input)\n\
-       product c = split(input)"
-  in
-  check
-    (List.map
-       (fun (a : artifact) ->
-         match a.origin with Made (job, index, _) -> (job, index) | _ -> (-1, -1))
-       p.global.artifacts
-    = [ (0, 0); (0, 1); (1, 0) ])
-    "job and output identity";
-  check (List.length p.global.jobs = 2 && List.length p.global.settings = 2) "single call per job"
-
-let test_scope_recovery () =
-  let source = "stage scope:\n    product answer = f(\narg\n)\nsource kept: Mean" in
-  let p, ds = parse source in
-  check
-    ((List.hd p.global.stages).scope.artifacts = [] && artifact_names p.global = [ "kept" ])
-    "scope boundary";
-  check (List.exists (fun d -> d.problem = Unclosed_bracket) ds) "unclosed stage call";
-  check
-    (List.length (List.filter (fun d -> diagnostic_line d = 3) ds) = 1)
-    "single dedented diagnostic";
-  let p = valid "stage scope:\n    product answer = f(\n        arg\n    )\nsource kept: Mean" in
-  check (artifact_names (List.hd p.global.stages).scope = [ "answer" ]) "stage continuation";
-  let p, ds =
-    parse "unknown first\nstage scope:\n    unknown child\n    product kept = f()\nunknown last"
-  in
-  check (List.map diagnostic_line ds = [ 1; 3; 5 ]) "diagnostic order";
-  check (artifact_names (List.hd p.global.stages).scope = [ "kept" ]) "partial scope";
-  let deep =
-    "operation deep(x: "
-    ^ String.concat "" (List.init 150 (fun _ -> "Box<"))
-    ^ "Mean" ^ String.make 150 '>' ^ ") -> Mean\nsource kept: Mean"
-  in
-  let p, ds = parse deep in
-  check
-    (List.map (fun d -> d.problem) ds = [ Nesting_limit ] && artifact_names p.global = [ "kept" ])
-    "type nesting bound";
-  let stages =
-    List.init 141 (fun depth -> String.make (depth * 4) ' ' ^ "stage s" ^ string_of_int depth ^ ":")
-  in
-  let p, ds = parse (String.concat "\n" stages ^ "\nsource kept: Mean") in
-  check
-    (List.map (fun d -> d.problem) ds = [ Nesting_limit ] && artifact_names p.global = [ "kept" ])
-    "scope nesting bound"
-
-let test_defaults_and_gates () =
-  let p =
-    valid
-      "default check: nonempty\n\
-       stage s:\n\
-      \    default check: !nonempty\n\
-      \    product a = f()\n\
-       stage s:\n\
-      \    product b, c = g()"
-  in
-  let s = (List.hd p.global.stages).scope in
-  check (List.length p.global.stages = 1 && artifact_names s = [ "a"; "b"; "c" ]) "repeated stages";
-  check
-    (List.map (fun (a : artifact) -> a.origin) s.artifacts
-    = [ Made (0, 0, None); Made (1, 0, None); Made (1, 1, None) ])
-    "merged stage job ids";
-  check
-    (List.exists
-       (fun (s : Setting.t located) ->
-         match s.value with
-         | Setting.Gate (_, Every_artifact, [ { negated = true; _ } ]) -> true
-         | _ -> false)
-       s.settings)
-    "stage gate removal";
-  ignore (valid "default check .nii.gz: nifti_ok\nstage s:\n    default check .nii.gz: !nifti_ok");
-  List.iter
-    (fun source -> ignore (invalid source))
-    [
-      "default command: cp {input} {@output}";
-      "default:\n    command: echo hello";
-      "default stage s:";
-      "default source: Mean";
-      "root: one\nroot: two";
-      "types: strange";
-      "default ext: csv";
-      "default path: one\ndefault path: two";
-      "stage s:\n    default ext: .csv\nstage s:\n    default ext: .txt";
-      "operation f(x) -> (y: Mean):\n    source raw: Mean";
-      "operation f(x) -> Mean:\n    product y = g(x)";
-      "operation f(x) -> (y: Mean .csv):\n    product y = g(x)";
-    ];
-  ignore
-    (valid
-       "default:\n\
-       \    verify:\n\
-       \        test -n {input}\n\
-       \    resources: cores=2\n\
-       \    uses: awk\n\
-       \    anchored");
-  let p =
-    valid
-      "product collected = f(raw @where(acq=fast) @vary(run))\n\
-       product first = f(raw @where(acq=fast) @first(session))\n\
-       product last = f(raw @last(session))"
-  in
-  check
-    (List.map
-       (fun (i : iteration located) -> i.value)
-       (List.hd (List.hd p.global.jobs).args).iterations
-    = [ Where [ ("acq", "fast") ]; Vary [ "run" ] ])
-    "selector composition";
-  List.iter
-    (fun s -> ignore (invalid s))
-    [
-      "product a = f(raw @vary())";
-      "product a = f(raw @vary(x) @vary(y))";
-      "product a = f(raw @where(x=))";
-      "product a = f(raw @same(x) @first(y))";
-    ]
-
-let test_template_syntax () =
-  let source = "source raw: Mean @check(nonempty)" in
-  let parsed = read_scope 0 File_scope (Layout.lines source) in
-  (match parsed.entries with
-  | [ Ok { value = Source_declaration { gates = [ annotation ]; _ }; _ } ] ->
-      check (text annotation.span = "@check(nonempty)") "gate source span"
-  | _ -> failwith "parsed gate attachment");
-  let pieces =
-    success
-      (Template.parse
-         (span
-            "x {report$dir} {report$stem} {report$prefix} {means[site]} {@output$dir} \
-             {@scalar(offset, min=1)} {@join(means)} {@list(means)}"))
-  in
-  let expansions = List.filter_map (function Expansion x -> Some x.value | _ -> None) pieces in
-  check
-    (expansions
-    = [
-        Property ("report", "dir");
-        Property ("report", "stem");
-        Property ("report", "prefix");
-        Dimension ("means", "site");
-        Property ("@output", "dir");
-        Function ("scalar", [ "offset"; "min=1" ]);
-        Function ("join", [ "means" ]);
-        Function ("list", [ "means" ]);
-      ])
-    "template syntax";
-  let scalar_parts = success (Template.parse (span "n=@scalar(size, min=1, max=10)")) in
-  let scalars = List.filter_map (function Expansion x -> Some x.value | _ -> None) scalar_parts in
-  check (scalars = [ Function ("scalar", [ "size"; "min=1"; "max=10" ]) ]) "bare scalar";
-  let collections = success (Template.parse (span "@join(means) @list(means)")) in
-  let functions =
-    List.filter_map (function Expansion x -> Some x.value | _ -> None) collections
-  in
-  check
-    (functions = [ Function ("join", [ "means" ]); Function ("list", [ "means" ]) ])
-    "collection functions";
-  let quoted = success (Template.parse (span "'@scalar(size)' \"@scalar(size)\"")) in
-  check (List.for_all (function Expansion _ -> false | _ -> true) quoted) "quoted scalar text";
-  ignore (valid "command f: echo '{report.dir} @join(xs)' \"{@join(xs)}\" ${shell} {@here}");
-  List.iter
-    (fun s -> ignore (invalid ("command f: " ^ s)))
-    [
-      "echo {report.dir}";
-      "echo {means.site}";
-      "echo {@ join(means)}";
-      "echo {report$unknown}";
-      "echo {means[]}";
-      "echo {@join()}";
-      "echo {unclosed";
-    ];
-  let p =
-    valid "operation outer(x: Mean) -> (y: Mean):\n    product mid = f(x)\n    product y = g(mid)"
-  in
-  check (Option.map List.length (List.hd p.global.operations).body = Some 2) "composite bindings";
-  let json = Json.to_string (Json.Text "a  b\n\t\"\\") in
-  check (json = "\"a  b\\n\\t\\\"\\\\\"") "JSON preserves whitespace"
-
-let test_flat_scale_and_crlf () =
-  let large =
-    String.concat "\n" (List.init 100000 (fun i -> "product p" ^ string_of_int i ^ " = f()"))
-  in
-  let p = valid large in
-  check
-    (List.length p.global.jobs = 100000 && List.length p.global.artifacts = 100000)
-    "large flat pipeline";
-  let crlf = valid "command f:\r\n    echo {input}  \r\nsource raw: Mean\r\n" in
-  check
-    (List.exists
-       (fun (s : Setting.t located) ->
-         match s.value with
-         | Setting.Command (Named_operation "f", script) ->
-             Syntax_json.script_lines script = [ "echo {input}  " ]
-         | _ -> false)
-       crlf.global.settings)
-    "CRLF and trailing script whitespace"
-
-let test_stage_scale_and_flags () =
-  List.iter
-    (fun source -> ignore (invalid source))
-    [
-      "default anchored: false";
-      "default anchored:\n    product lost = f()";
-      "source raw: ..";
-      "source raw: ..csv";
-      "source raw: .csv.";
-      "default ext: .a..b";
-    ];
-  ignore (valid "default anchored");
-  ignore (valid "source raw: .nii.gz\ndefault ext: .tar.gz");
-  let reopened =
-    String.concat "\n"
-      (List.init 10000 (fun i -> "stage s:\n    product p" ^ string_of_int i ^ " = f()"))
-  in
-  let repeated = valid reopened in
-  let merged = (List.hd repeated.global.stages).scope in
-  check
-    (List.length repeated.global.stages = 1 && List.length merged.jobs = 10000)
-    "linear reopened stages";
-  List.iteri
-    (fun i (a : artifact) -> check (a.origin = Made (i, 0, None)) "rebased stage job")
-    merged.artifacts;
-  let wide =
-    valid
-      (String.concat "\n"
-         (List.init 10000 (fun i ->
-              "stage s" ^ string_of_int i ^ ":\n    product p" ^ string_of_int i ^ " = f()")))
-  in
-  check (List.length wide.global.stages = 10000) "wide stages"
-
-let test_located_commands () =
-  let located_source =
-    "operation convert(\n\
-    \    input: Mean @check(okay)\n\
-     ) -> Mean\n\
-     product answer = convert(\n\
-    \    missing @where(site=dune) @vary(day)\n\
-     )"
-  in
-  let locations = valid located_source in
-  let call = List.hd locations.global.jobs in
-  let argument = List.hd call.args in
-  check
-    (text call.callee_span = "convert" && text argument.artifact_span = "missing")
-    "retained reference spans";
-  check
-    (List.map (fun (i : iteration located) -> text i.span) argument.iterations
-    = [ "@where(site=dune)"; "@vary(day)" ])
-    "retained selector spans";
-  check
-    (text (List.hd locations.global.settings).span = "@check(okay)")
-    "retained normalized gate span";
-  check
-    ((List.hd locations.global.operations).span.source == located_source)
-    "shared declaration source";
-  ignore (invalid "command f: echo \"unterminated");
-  let command_source =
-    "command f:\n\
-    \    echo \"before {input} after\" \\\n\
-    \    {@output}\n\
-    \    # literal comment\n\
-    \    echo 'literal {input}'"
-  in
-  let commands = valid command_source in
-  match (List.hd commands.global.settings).value with
-  | Setting.Command (_, script) ->
-      check (List.length script.commands = 2) "command AST logical lines";
-      let command = List.hd script.commands in
-      check (List.length command.words = 3) "command AST word boundaries";
-      let expanded =
-        List.concat_map
-          (fun (word : command_word) ->
-            List.filter_map (function Expand e -> Some e | _ -> None) word.parts)
-          command.words
-      in
-      check
-        (List.map (fun (e : expansion located) -> text e.span) expanded = [ "{input}"; "{@output}" ])
-        "command expansion source spans"
-  | _ -> failwith "expected parsed command AST"
-
-let test_command_roles () =
-  let words source =
-    let script = success (Template.script ~indent:0 (span source)) in
-    (List.hd script.commands).words
-  in
-  let quoted_operators = words {|printf %s \> \< \| \&\& '>' "&&" > {@output}|} in
-  check
-    (List.map (fun (word : command_word) -> word.role) quoted_operators
-    = [
-        Argument;
-        Argument;
-        Argument;
-        Argument;
-        Argument;
-        Argument;
-        Argument;
-        Argument;
-        Output_redirect;
-        Argument;
-      ])
-    "escaped and quoted operators are arguments";
-  List.iter
-    (fun operator -> failure (Template.script ~indent:0 (span ("echo " ^ operator))))
-    [ "|"; "||"; "&&"; ";"; ">>"; "&" ];
-  check
-    (List.map (fun (word : command_word) -> word.role) (words "echo >\\\n {@output}")
-    = [ Argument; Output_redirect; Argument ])
-    "redirect role survives continuation"
-
-let test_source_and_patterns () =
-  let source = "one\r\ntwo\n" in
-  let starts = Source.index source in
-  check
-    (List.map (Source.position starts) [ 0; 3; 5; 8; 9 ]
-    = [ (1, 1); (1, 4); (2, 1); (2, 4); (3, 1) ])
-    "indexed CRLF and end-of-file locations";
-  let pattern_source = "path data:\n    base[/{subject}[/{run}]]/{@product}\n" in
-  let p = valid pattern_source in
-  (match (List.hd p.global.settings).value with
-  | Setting.Path (_, pattern) ->
-      check
-        (pattern.span.source == pattern_source
-        && text pattern.span = "base[/{subject}[/{run}]]/{@product}")
-        "path pattern retains original source";
-      check
-        (List.exists (function Pattern_optional _ -> true | _ -> false) pattern.segments)
-        "structured optional path group"
-  | _ -> failwith "expected path pattern");
-  List.iter
-    (fun source -> ignore (invalid source))
-    [
-      "path raw: {@unknown}";
-      "default entities: {@product} separated \"_\"";
-      "default entities: {@key}";
-      "path raw: unclosed/{subject";
-    ];
-  let a = valid "source raw: Mean .csv [subject]"
-  and b = valid "source raw:\n    Mean .csv [subject]" in
-  check
-    (Syntax_json.pipeline a = Syntax_json.pipeline b)
-    "inline and body source share description grammar"
-
-let test_membership_scale () =
-  let gates = String.concat "," (List.init 10000 (fun i -> "g" ^ string_of_int i)) in
-  ignore (valid ("source raw: Mean @check(" ^ gates ^ ")"));
-  ignore (invalid "source raw: Mean @check(g, !g)");
-  let defaults =
-    String.concat "\n" (List.init 10000 (fun i -> "default check .x" ^ string_of_int i ^ ": okay"))
-  in
-  ignore (valid defaults);
-  check
-    (List.length (invalid (defaults ^ "\ndefault check .x9999: okay")) = 1)
-    "large default duplicate check"
-
-let test_malformed_inputs () =
-  let state = Random.State.make [| 42 |] in
-  let alphabet = "abc @():[],=<>#$'\"\n " in
-  for _ = 1 to 2000 do
-    let source =
-      String.init (Random.State.int state 180) (fun _ ->
-          alphabet.[Random.State.int state (String.length alphabet)])
-    in
-    let _, ds = parse source in
-    List.iter
-      (fun (d : diagnostic) ->
-        check
-          (d.span.start >= 0
-          && d.span.finish <= String.length source
-          && d.span.start <= d.span.finish)
-          "bounded error span")
-      ds
-  done
-
 let () =
-  let directory = Sys.argv.(1) in
   List.iter
-    (fun file -> ignore (valid (read_file (Filename.concat directory file))))
-    [ "v1_mock.spit"; "v2_mock.spit"; "v3_mock.spit"; "v4_mock.spit"; "stats_mock.spit" ];
-  test_delimiters_and_recovery ();
-  test_types_and_annotations ();
-  test_scripts_and_jobs ();
-  test_scope_recovery ();
-  test_defaults_and_gates ();
-  test_template_syntax ();
-  test_flat_scale_and_crlf ();
-  test_stage_scale_and_flags ();
-  test_located_commands ();
-  test_command_roles ();
-  test_source_and_patterns ();
-  test_membership_scale ();
-  test_malformed_inputs ();
+    (fun test -> test ())
+    [
+      test_values;
+      test_layout;
+      test_expressions;
+      test_selectors_and_steps;
+      test_strings;
+      test_shell;
+      test_locations_and_recovery;
+      test_file_kinds;
+      test_scale;
+    ];
+  let folder = Filename.concat Sys.argv.(1) "d15-weather" in
+  Array.iter
+    (fun name ->
+      let kind =
+        match Filename.extension name with
+        | ".spitin" -> Schema.Recipe
+        | ".spitenv" -> Environment
+        | _ -> Pipeline
+      in
+      ignore (valid ~kind (read_file (Filename.concat folder name))))
+    (Sys.readdir folder);
   print_endline
-    "OCaml parser checks passed (five mocks, grammar, scopes, templates, recovery and 2,000 \
-     malformed inputs)."
+    "Parser checks passed: grammar, schemas, locations, recovery, shell payloads, weather examples \
+     and scale."

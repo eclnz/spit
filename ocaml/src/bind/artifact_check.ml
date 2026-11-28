@@ -71,6 +71,15 @@ let uses ?(kind = Gate_kind.Check) settings applies =
     else if List.exists same found then found
     else found @ [ used ]
   in
+  let priority (setting : Setting.t located) =
+    match setting.value with
+    | Gate (_, (Every_artifact | Extension _), _) -> 0
+    | Gate (_, Output_of _, _) -> 1
+    | Gate (_, Named_artifact _, _) -> 2
+    | Gate (_, Input_of _, _) -> 3
+    | _ -> 0
+  in
+  let settings = List.stable_sort (fun a b -> Int.compare (priority a) (priority b)) settings in
   List.fold_left
     (fun found (setting : Setting.t located) ->
       match setting.value with

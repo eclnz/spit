@@ -35,7 +35,7 @@ let named_settings settings =
       (fun (setting : Setting.t located) ->
         match setting.value with
         | Resources (Named_operation name, values) -> add_named resources name values setting.span
-        | Anchored (Named_operation name) -> add_named anchored name true setting.span
+        | Anchored (Named_operation name, value) -> add_named anchored name value setting.span
         | _ -> Ok ())
       settings
   in
@@ -74,10 +74,13 @@ let operation_configuration owners resources anchored (operation : operation_dec
   let lists =
     lists @ match Hashtbl.find_opt resources operation.name with None -> [] | Some v -> [ v ]
   in
-  let anchored =
-    Hashtbl.mem anchored operation.name
-    || List.exists (fun (s : Setting.t located) -> s.value = Setting.Anchored Every_operation) owner
+  let inherited =
+    List.fold_left
+      (fun value (s : Setting.t located) ->
+        match s.value with Setting.Anchored (Every_operation, value) -> value | _ -> value)
+      false owner
   in
+  let anchored = Option.value (Hashtbl.find_opt anchored operation.name) ~default:inherited in
   List.fold_left
     (fun result values ->
       let* configuration = result in

@@ -19,9 +19,20 @@ let blob_ids =
 
 let tests =
   [
-    test "pipeline_files_name_each_file_with_its_blob_id"
+    test
       ~sources:[ source "raw" ~typ:"Mean" [ "subject" ] ]
-      (operation "copy(x: Mean) -> Mean" ^ "copied = copy(raw)\n")
-      ~data:[ "raw[subject=a]" ]
-      [ plan [ at "pipeline_files.#" "1"; at "pipeline_files.0.path" {|"pipeline.spit"|} ] ];
+      ~datasets:[ ("data", [ "raw[subject=a]" ]) ]
+      ~files:[] ~texts:[] "pipeline_files_name_each_file_with_its_blob_id"
+      "operation copy: (x: FILE(Mean, ext: \".txt\")) -> FILE(Mean, ext: \".txt\")\n\
+      \    command:\n\
+      \        copy {x} {output}\n\
+       default entities: ENTITY_FORMAT(assignment: \"=\", separator: \"_\")\n\
+       default path: \"{PRODUCT()}[/{ENTITIES()}]\"\n\
+       default ext: \".txt\"\n\
+       source raw: FILE(Mean, ext: \".txt\", dims: [subject])\n\
+      \    path: \"raw/{subject}\"\n\
+       product copied: copy(raw)\n"
+      [
+        (Plan "data", [ at "pipeline_files.#" "1"; at "pipeline_files.0.path" "\"pipeline.spit\"" ]);
+      ];
   ]

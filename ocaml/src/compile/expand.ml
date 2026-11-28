@@ -132,6 +132,51 @@ let expansion_environment (operation : operation_decl) (binding : binding) =
     in
     Ok { inputs; outputs; prefix = List.hd binding.names }
 
+let bind_call (operation : operation_decl) (call : call) =
+  if not (List.exists (fun (a : arg) -> a.key <> None) call.args) then Ok call
+  else
+    let slots = Array.make (List.length operation.params) None and position = ref 0 in
+    let* _ =
+      read_list
+        (fun (arg : arg) ->
+          let index, span =
+            match arg.key with
+            | None ->
+                let i = !position in
+                incr position;
+                (Some i, arg.span)
+            | Some key ->
+                (List.find_index (fun (p : param) -> p.name = key.value) operation.params, key.span)
+          in
+          match index with
+          | None ->
+              let key =
+                Option.fold ~none:"" ~some:(fun (key : string located) -> key.value) arg.key
+              in
+              error ~span
+                (Problem.Syntax
+                   ( "call",
+                     Syntax_error ("unknown argument `" ^ key ^ "` for `" ^ operation.name ^ "`") ))
+          | Some i when i >= Array.length slots ->
+              error ~span (Problem.Argument_count operation.name)
+          | Some i when slots.(i) <> None ->
+              let key = (List.nth operation.params i).name in
+              error ~span
+                (Problem.Syntax ("call", Syntax_error ("argument `" ^ key ^ "` supplied twice")))
+          | Some i ->
+              slots.(i) <- Some { arg with key = None };
+              Ok ())
+        call.args
+    in
+    let+ args =
+      read_list
+        (function
+          | Some value -> Ok value
+          | None -> error ~span:call.span (Problem.Argument_count operation.name))
+        (Array.to_list slots)
+    in
+    { call with args }
+
 let expand_binding (operations : (string, operation_decl) Hashtbl.t) contracts (binding : binding) =
   let work = Stack.create () and result = ref [] in
   Stack.push binding work;
@@ -139,6 +184,13 @@ let expand_binding (operations : (string, operation_decl) Hashtbl.t) contracts (
     if Stack.is_empty work then Ok (List.rev !result)
     else
       let binding = Stack.pop work in
+      let* binding =
+        match Hashtbl.find_opt operations (ref_name binding.call.callee) with
+        | None -> Ok binding
+        | Some operation ->
+            let+ call = bind_call operation binding.call in
+            { binding with call }
+      in
       match Hashtbl.find_opt operations (ref_name binding.call.callee) with
       | Some ({ body = Some body; _ } as operation) ->
           let* environment = expansion_environment operation binding in

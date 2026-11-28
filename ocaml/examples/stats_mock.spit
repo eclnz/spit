@@ -1,17 +1,25 @@
-# Definitions that the weather versions share.
-check nonempty: test -s {@path}
+# Shared prototype weather operations.
+check nonempty:
+    command: test -s {ARTIFACT()}
 
-operation average(items: many Mean) -> Mean
-command average: awk '{ s += $1; n += 1 } END { printf "%.2f\n", s / n }' {items} > {@output}
+operation average: (items: MANY(FILE(Mean, ext: ".txt"))) -> FILE(Mean, ext: ".txt")
+    command: awk '{ s += $1; n += 1 } END { printf "%.2f\n", s / n }' {items} > {output}
 
-# The script that applies a shift is an input, so the caller supplies its own.
-operation shifted(script: Script, mean: Mean, shift: Shift) -> Mean
-command shifted: python3 {script} {shift} {mean} > {@output}
+operation shifted: (
+    script: FILE(Script, ext: ".py"),
+    mean: FILE(Mean, ext: ".txt"),
+    shift: FILE(Shift, ext: ".json"),
+) -> FILE(Mean, ext: ".txt")
+    command: python3 {script} {shift} {mean} > {output}
 
-operation rounded(mean: Mean) -> Mean
-command rounded: awk '{ printf "%.1f\n", $1 }' {mean} > {@output}
+operation rounded: (mean: FILE(Mean, ext: ".txt")) -> FILE(Mean, ext: ".txt")
+    command: awk '{ printf "%.1f\n", $1 }' {mean} > {output}
 
-# A what-if is a mean moved by a scenario's shift, then rounded.
-operation what_if(script: Script, mean: Mean, shift: Shift) -> (result: Mean):
-    product moved = shifted(script, mean, shift)
-    product result = rounded(moved)
+operation what_if: (
+    script: FILE(Script, ext: ".py"),
+    mean: FILE(Mean, ext: ".txt"),
+    shift: FILE(Shift, ext: ".json"),
+) -> (result: FILE(Mean, ext: ".txt"))
+    steps:
+        product moved: shifted(script, mean, shift)
+        product result: rounded(moved)

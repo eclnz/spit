@@ -75,7 +75,7 @@ let setting names (value : Setting.t) =
   | Calculate (target, text) -> Calculate (operation_target names target, text)
   | Resources (target, values) -> Resources (operation_target names target, values)
   | Uses (target, uses) -> Uses (operation_target names target, uses)
-  | Anchored target -> Anchored (operation_target names target)
+  | Anchored (target, value) -> Anchored (operation_target names target, value)
   | Path (target, text) -> Path (artifact_target names target, text)
   | Ext (target, ext) -> Ext (artifact_target names target, ext)
   | Gate (kind, target, uses) ->

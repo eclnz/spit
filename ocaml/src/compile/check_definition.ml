@@ -92,3 +92,68 @@ let validate gates settings =
       settings
   in
   ()
+
+let bind_named definitions span (used : gate_use) =
+  if not (List.exists Option.is_some used.arg_keys) then Ok used
+  else
+    match
+      List.find_opt
+        (fun gate ->
+          match gate with
+          | Check test | Screen test -> test.name = ref_name used.gate
+          | Review _ -> false)
+        definitions
+    with
+    | Some (Check test | Screen test) ->
+        let slots = Array.make (List.length test.params) None and positional = ref 0 in
+        let* _ =
+          read_list
+            (fun (key, value) ->
+              let index =
+                match key with
+                | None ->
+                    let i = !positional in
+                    incr positional;
+                    Some i
+                | Some key -> List.find_index (( = ) key) test.params
+              in
+              match index with
+              | Some i when i < Array.length slots && slots.(i) = None ->
+                  slots.(i) <- Some value;
+                  Ok ()
+              | _ -> error ~span (Problem.Check_arguments test.name))
+            (List.combine used.arg_keys used.args)
+        in
+        let+ args =
+          read_list
+            (function
+              | Some value -> Ok value | None -> error ~span (Problem.Check_arguments test.name))
+            (Array.to_list slots)
+        in
+        { used with args; arg_keys = List.map (fun _ -> None) args }
+    | _ -> Ok used
+
+let normalize (program : program) =
+  let rec scope (value : scope) =
+    let* settings =
+      read_list
+        (fun (setting : Setting.t located) ->
+          match setting.value with
+          | Gate (kind, target, uses) ->
+              let+ uses = read_list (bind_named program.syntax.gates setting.span) uses in
+              { setting with value = Setting.Gate (kind, target, uses) }
+          | _ -> Ok setting)
+        value.settings
+    in
+    let+ stages =
+      read_list
+        (fun (stage : stage) ->
+          let+ scope = scope stage.scope in
+          { stage with scope })
+        value.stages
+    in
+    { value with settings; stages }
+  in
+  let* global = scope program.syntax.global in
+  let+ libraries = read_list scope program.libraries in
+  { program with syntax = { program.syntax with global }; libraries }

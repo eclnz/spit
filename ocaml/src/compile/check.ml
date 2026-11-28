@@ -123,7 +123,7 @@ let implementations problems declarations operations names =
                   unique calculations name name expression)
         | Resources (Named_operation name, _)
         | Uses (Named_operation name, _)
-        | Anchored (Named_operation name) ->
+        | Anchored (Named_operation name, _) ->
             if Hashtbl.mem operations name then Ok ()
             else error (Problem.Setting_unknown_operation name)
         | Path (Named_artifact name, _) | Ext (Named_artifact name, _) ->
@@ -418,6 +418,38 @@ let check_step ctx (raw : raw_step) =
     else Ok ()
   in
   let inputs = Array.map (fun (a : arg) -> Hashtbl.find ctx.names (ref_name a.artifact)) args in
+  let* _ =
+    read_list
+      (fun i ->
+        let product = get ctx inputs.(i) in
+        let actual =
+          match product.shape with
+          | File None ->
+              let ext =
+                List.fold_left
+                  (fun ext (s : Setting.t located) ->
+                    match s.value with Setting.Ext (Every_artifact, ext) -> Some ext | _ -> ext)
+                  None product.settings
+              in
+              File (Some (Option.value ext ~default:(Replace "")))
+          | shape -> shape
+        in
+        let matches =
+          match (params.(i).representation, actual) with
+          | File (Some _), File (Some (Replace found)) -> List.mem found params.(i).extensions
+          | File (Some expected), File (Some found) -> expected = found
+          | Folder, (Folder | Folder_from _) | View, View -> true
+          | _ -> false
+        in
+        if matches then Ok ()
+        else
+          error ~span:args.(i).artifact_span
+            (Problem.Syntax
+               ( "input",
+                 Syntax_error
+                   ("file representation does not match input port `" ^ params.(i).name ^ "`") )))
+      (List.init (Array.length params) Fun.id)
+  in
   let indices = List.init (Array.length params) Fun.id in
   let* selections =
     read_list
@@ -560,6 +592,7 @@ let ready ctx (args : arg list) =
     args
 
 let check program =
+  let* program = one (Check_definition.normalize program) in
   let problems = ref [] in
   let declarations = collect program in
   supported problems program.syntax declarations;

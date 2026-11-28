@@ -142,7 +142,7 @@ type t =
   | Path_value_missing of string
   | Path_escapes_root of string
   | Path_extension_conflict of string
-  | Path_collision of { product : string; path : string }
+  | Path_collision of { product : string; path : string; first : string }
   | Discovery_placeholder of string
   | No_path_rule of string
   | Source_no_path_rule of string
@@ -170,6 +170,7 @@ type t =
   | Rule_unknown_dimension of { product : string; dim : string }
   | Absent_dimension of { product : string; dim : string; own_rule : bool }
   | Entities_without_dimensions of string
+  | Stage_outside_group of string
   | Omitted_dimension of { product : string; dim : string }
   | Shape_in_default
   | Shape_on_output of string
@@ -250,7 +251,7 @@ let parts = function
           (if at = "" then "" else " at " ^ at) )
   | Below_minimum { port; at; count; minimum } ->
       ( port,
-        Printf.sprintf "collection%s has %d artifacts, fewer than @min(%d) requires"
+        Printf.sprintf "collection%s has %d artifacts, fewer than its min: %d"
           (if at = "" then "" else " at " ^ at)
           count minimum )
   | Parallel_members { operation; holder; other; member } ->
@@ -276,7 +277,7 @@ let parts = function
   | Property_on_input name -> (name, "path properties belong to output ports")
   | Stem_needs_extension name -> (name, "stem and prefix require a declared extension")
   | Placeholder_unknown name -> (name, "placeholder names no port or job dimension")
-  | Output_context -> ("@output", "use the declared output context name")
+  | Output_context -> ("output", "an operation with named outputs names each one, as {train}")
   | Builtin_unknown name -> (name, "unsupported command built-in")
   | Projection_missing name -> (name, "input lacks the projected dimension")
   | Collection_function name -> (name, "join and list require a many input")
@@ -286,7 +287,7 @@ let parts = function
   | Verify_redirect -> ("verify", "verify commands cannot redirect streams")
   | Check_parameter_unknown name -> (name, "unknown check parameter or placeholder")
   | Check_redirect name -> (name, "checks cannot redirect streams")
-  | Check_path name -> (name, "a check must inspect {@path}")
+  | Check_path name -> (name, "a check must read {ARTIFACT()}")
   | Check_one_command name -> (name, "a check needs one command")
   | Check_duplicate name -> (name, "duplicate check")
   | Check_unknown name -> (name, "unknown check")
@@ -295,27 +296,27 @@ let parts = function
   | Check_placeholder -> ("check", "invalid check placeholder")
   | Selector_absent { input; dims } -> (input, "the input has no dimension " ^ quoted dims)
   | Selector_repeated { input; dims } -> (input, "selector names " ^ quoted dims ^ " twice")
-  | Where_repeated input -> (input, "@where repeats a dimension")
+  | Where_repeated input -> (input, "where: names a dimension twice")
   | Second_pick input ->
       ( input,
-        "choose one selector: `@first` or `@last` is already applied to this input, here or by its \
+        "choose one selector: `first:` or `last:` is already applied to this input, here or by its \
          caller" )
   | Pinned_used { input; dims } ->
       ( input,
-        quoted dims ^ " is pinned by @where, so it cannot also be gathered, broadcast or selected"
+        quoted dims ^ " is pinned by where:, so it cannot also be gathered, broadcast or selected"
       )
   | Many_selectors input ->
-      (input, "a many input needs @vary and cannot broadcast or use a single-artifact selector")
-  | Vary_needs_many input -> (input, "@vary requires a many input")
-  | Each_with_same input -> (input, "@each cannot be combined with @same")
+      (input, "a MANY input needs vary: and cannot take each:, first: or last:")
+  | Vary_needs_many input -> (input, "vary: needs a MANY input")
+  | Each_with_same input -> (input, "each: cannot be combined with same:")
   | Broadcast_on_driver { driver; dim } ->
-      ("@each", Printf.sprintf "the driving input `%s` already has `%s`" driver dim)
+      ("each", Printf.sprintf "the driving input `%s` already has `%s`" driver dim)
   | Broadcast_twice { first; second; dim } ->
-      ("@each", Printf.sprintf "`%s` and `%s` both broadcast `%s`" first second dim)
+      ("each", Printf.sprintf "`%s` and `%s` both broadcast `%s`" first second dim)
   | Broadcast_restores { input; dim; collector } ->
-      ( "@each",
+      ( "each",
         Printf.sprintf
-          "`%s` broadcasts `%s`, which `%s` collects with @vary; that would restore the dimension"
+          "`%s` broadcasts `%s`, which `%s` collects with vary:; that would restore the dimension"
           input dim collector )
   | Driver_lacks { input; driver; dims } ->
       let driving =
@@ -326,7 +327,7 @@ let parts = function
       let dims = String.concat ", " dims in
       ( "matching",
         Printf.sprintf
-          "input `%s` has dimensions %s lacks: %s; write `%s @each(%s)` to run the step for each \
+          "input `%s` has dimensions %s lacks: %s; write `%s[each: [%s]]` to run the step for each \
            value"
           input driving dims input dims )
   | Memory_format -> ("memory", "memory needs a whole number and K, M, G or T")
@@ -344,7 +345,7 @@ let parts = function
   | Calculate_and_command name -> (name, "calculate conflicts with command")
   | Calculate_output name -> (name, "calculate requires one file output")
   | Setting_unknown_product name -> (name, "setting names an unknown product")
-  | Minimum_bound name -> (name, "@min requires a positive bound on a many input")
+  | Minimum_bound name -> (name, "min: is a positive bound on a MANY input")
   | Duplicate_port name -> (name, "duplicate input or output port name")
   | Source_type_variable name -> (name, "type variables belong in operation signatures")
   | Strict_source_type name -> (name, "strict typing requires a source type")
@@ -352,7 +353,7 @@ let parts = function
   | Unknown_input name -> (name, "unknown input product")
   | Cycle -> ("pipeline", "product dependencies contain a cycle")
   | Broadcast_cannot_drive name -> (name, "a broadcast input cannot drive the call")
-  | Parallel_vary name -> (name, "parallel many inputs require the same @vary")
+  | Parallel_vary name -> (name, "parallel MANY inputs need the same vary:")
   | Parallel_dimensions name -> (name, "parallel collections require the same dimensions")
   | Declaration_type_variable name -> (name, "a product declaration cannot contain type variables")
   | Declared_dimensions name -> (name, "declared dimensions differ from the call")
@@ -382,20 +383,22 @@ let parts = function
   | Input_port_unknown name -> (name, "unknown input port")
   | Job_lacks_dimension name -> (name, "job does not have this dimension")
   | Placeholder_names_nothing name -> (name, "placeholder names no port or dimension")
-  | Here_outside -> ("@here", "an imported command's script folder lies outside the pipeline folder")
+  | Here_outside ->
+      ("HERE()", "an imported command's script folder lies outside the pipeline folder")
   | Extension_differs name -> (name, "output path differs from its declared extension")
   | Property_unknown name -> (name, "unknown output property")
   | Redirect_port -> ("command", "redirection must name an appropriate port, once")
   | Redirect_one_path -> ("command", "redirection needs one artifact path")
   | Redirect_needs_port -> ("command", "redirection needs a following port")
   | No_executable -> ("command", "command has no executable")
-  | Entities_without_format name -> (name, "{@entities} needs a default entities format")
+  | Entities_without_format name -> (name, "{ENTITIES()} needs a default entities format")
   | Entity_format_invalid name -> (name, "invalid entity format")
   | Path_placeholder_invalid name -> (name, "invalid path placeholder")
   | Path_value_missing name -> (name, "a required path placeholder has no value")
   | Path_escapes_root name -> (name, "artifact path must stay within its root")
   | Path_extension_conflict name -> (name, "path extension conflicts with declared extension")
-  | Path_collision { product; path } -> (product, "artifact path collision: " ^ path)
+  | Path_collision { product; path; first } ->
+      (product, "artifact path collision with `" ^ first ^ "`: " ^ path)
   | Discovery_placeholder name ->
       (name, "source discovery supports literal text and dimension placeholders")
   | No_path_rule name -> (name, "artifact has no path rule")
@@ -458,17 +461,23 @@ let parts = function
           (if own_rule then ""
            else Printf.sprintf ", or give `%s` a rule of its own with `path %s:`" product product)
       )
+  | Stage_outside_group product ->
+      ( product,
+        Printf.sprintf
+          "path rule for `%s` uses `{STAGE()}`, but `%s` is made outside every stage; write \
+           `[{STAGE()}/]`"
+          product product )
   | Entities_without_dimensions product ->
       ( product,
         Printf.sprintf
-          "path rule for `%s` uses `{@entities}`, but `%s` has no dimensions; put it in `[...]`, \
-           as `[{@entities}_]`"
+          "path rule for `%s` uses `{ENTITIES()}`, but `%s` has no dimensions; put it in an \
+           optional group, as `[/{ENTITIES()}]`"
           product product )
   | Omitted_dimension { product; dim } ->
       ( product,
         Printf.sprintf
           "path rule for `%s` omits dimension `%s`, so two of its artifacts could share a path; \
-           add `{%s}` or `{@entities}`"
+           add `{%s}` or `{ENTITIES()}`"
           product dim dim )
   | Shape_in_default ->
       ( "default path",
@@ -538,7 +547,7 @@ let parts = function
   | Screen_unknown name -> (name, "unknown screen")
   | Review_unknown name ->
       (name, "unknown review: declare it with `review " ^ name ^ "` in the pipeline")
-  | Review_arguments name -> (name, "a review takes no arguments: write `@review(" ^ name ^ ")`")
+  | Review_arguments name -> (name, "a review takes no arguments: write `" ^ name ^ "`")
   | Recipe_review_unknown name -> (name, "the recipe names a review the pipeline does not declare")
   | Recipe_review_twice name -> (name, "the recipe gives this review's file twice")
   | Inside_output_folder { product; folder; path } ->

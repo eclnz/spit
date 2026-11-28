@@ -129,6 +129,7 @@ A path rule and a shell body hold `{...}` placeholders. Inside the braces is a b
 | `{LIST(days)}` | the path of a file listing a `MANY` port's paths, one to a line |
 | `{CORES()}` | the cores the job was given |
 | `{HERE()}` | the folder of the file that declares the operation, relative to the pipeline's folder |
+| `{ARTIFACT()}` | in a check's or screen's command, the path of the artifact it judges |
 
 In a path rule, `{DIR(x)}` and `{STEM(x)}` name another artifact with the same dimensions (D13), and `{STAGE()}`, `{PRODUCT()}` and `{ENTITIES()}` are the product's stage path, name and entity spelling. A `MANY` placeholder fills whole arguments and never sits inside a larger word; `JOIN` gives one argument. A placeholder in single quotes is shell text.
 

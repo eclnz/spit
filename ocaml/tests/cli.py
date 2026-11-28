@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory(prefix="spit-recipe-") as temporary:
     pipeline = library / "analysis.spit"
     pipeline.write_text((repository / "ocaml/tests/parity/ocaml.spit").read_text())
     recipe = folder / "study.spitin"
-    recipe.write_text("pipeline pipelines/analysis.spit\nroot data\n")
+    recipe.write_text('pipeline: "pipelines/analysis.spit"\nroot: "data"\n')
     document = json.loads(run("dag", recipe, "--json").stdout)
     assert document["root"] == str(dataset)
     assert document["output_root"] == str(library / "results")
@@ -73,35 +73,33 @@ with tempfile.TemporaryDirectory(prefix="spit-recipe-") as temporary:
     output = folder / "study.spitdag"
     assert run("dag", recipe, "-o", output).stdout == ""
     assert json.loads(output.read_text()) == document
-    pipeline.write_text(
-        pipeline.read_text().replace("product copied =", "copied =").replace("product aggregate =", "aggregate =")
-    )
+    pipeline.write_text("# a comment changes provenance\n" + pipeline.read_text())
     edited = json.loads(run("dag", recipe).stdout)
     assert edited["pipeline_files"] != document["pipeline_files"]
     assert work(edited) == work(document)
 
     original_pipeline = pipeline.read_text()
-    pipeline.write_text("root ../data\n" + original_pipeline)
+    pipeline.write_text('root: "../data"\n' + original_pipeline)
     assert work(json.loads(run("dag", pipeline).stdout)) == work(document)
     assert "both" in run("dag", pipeline, "--root", dataset, success=False).stderr
     pipeline.write_text(original_pipeline)
 
-    pipeline.write_text(pipeline.read_text().replace("path raw: {subject}/{run}.csv\n", ""))
-    recipe.write_text("pipeline pipelines/analysis.spit\nroot data\ninputs:\n    raw: {subject}/{run}.csv\n")
+    pipeline.write_text(pipeline.read_text().replace('    path: "{subject}/{run}"\n', ""))
+    recipe.write_text('pipeline: "pipelines/analysis.spit"\nroot: "data"\ninputs:\n    raw: "{subject}/{run}"\n')
     assert work(json.loads(run("dag", recipe).stdout)) == work(document)
-    pipeline.write_text("root ../data\n" + pipeline.read_text())
-    recipe.write_text(recipe.read_text().replace("root data\n", ""))
+    pipeline.write_text('root: "../data"\n' + pipeline.read_text())
+    recipe.write_text(recipe.read_text().replace('root: "data"\n', ""))
     assert work(json.loads(run("dag", recipe).stdout)) == work(document)
-    recipe.write_text(recipe.read_text().replace("inputs:", "root data\ninputs:"))
+    recipe.write_text(recipe.read_text().replace("inputs:", 'root: "data"\ninputs:'))
     assert "both" in run("dag", recipe, success=False).stderr
-    pipeline.write_text(pipeline.read_text().replace("root ../data\n", ""))
+    pipeline.write_text(pipeline.read_text().replace('root: "../data"\n', ""))
     recipe.write_text(recipe.read_text().replace("raw:", "absent:"))
     assert "source" in run("dag", recipe, success=False).stderr
-    recipe.write_text("pipeline pipelines/analysis.spit\nroot data\nroot data\n")
+    recipe.write_text('pipeline: "pipelines/analysis.spit"\nroot: "data"\nroot: "data"\n')
     assert "twice" in run("dag", recipe, success=False).stderr
-    recipe.write_text("root data\n")
+    recipe.write_text('root: "data"\n')
     assert "pipeline" in run("dag", recipe, success=False).stderr
-    recipe.write_text("pipeline pipelines/analysis.spit\nroot absent\n")
+    recipe.write_text('pipeline: "pipelines/analysis.spit"\nroot: "absent"\n')
     run("dag", recipe, success=False)
 
 print("Recipe loading passed: relative paths, discovery, overrides, output and invalid recipes.")
@@ -111,22 +109,25 @@ with tempfile.TemporaryDirectory(prefix="spit-checks-") as temporary:
     (folder / "data").mkdir()
     (folder / "data/one.txt").write_text("one\n")
     pipeline = folder / "checks.spit"
-    pipeline.write_text("""check nonempty: test -s {@path}
-check contains(word): grep -q {word} {@path}
-source raw : Text [id]
-path raw: data/{id}.txt
-default path: out/{@product}/{id}.txt
-default check: nonempty
-operation copy(input: Text) -> Text @check(!nonempty)
-command copy: cp {input} {@output}
+    pipeline.write_text("""check nonempty:
+    command: test -s {ARTIFACT()}
+check contains: (word)
+    command: grep -q {word} {ARTIFACT()}
+source raw: FILE(Text, ext: ".txt", dims: [id])
+    path: "data/{id}"
+default path: "out/{PRODUCT()}/{id}"
+default ext: ".txt"
+default check: [nonempty]
+operation copy: (input: FILE(Text, ext: ".txt")) -> FILE(Text, check: [!nonempty])
+    command: cp {input} {output}
+operation inspect: (input: FILE(Text, ext: ".txt", check: [contains("one")])) -> FILE(Text)
+    command: cp {input} {output}
 stage checked:
-    operation inspect(input: Text @check(contains(one))) -> Text
-    command inspect: cp {input} {@output}
-    result = inspect(raw)
-plain = copy(raw)
+    product result: inspect(raw)
+product plain: copy(raw)
 """)
     recipe = folder / "checks.spitin"
-    recipe.write_text("pipeline checks.spit\nroot .\n")
+    recipe.write_text('pipeline: "checks.spit"\nroot: "."\n')
     document = json.loads(run("dag", recipe).stdout)
     jobs = {job["operation"]: job for job in document["jobs"]}
     assert jobs["copy"]["checks"] == []
@@ -138,10 +139,10 @@ plain = copy(raw)
     assert {"test", "grep"}.issubset(document["executables"])
     original = pipeline.read_text()
     for wrong, message in [
-        ("contains(one, two)", "wrong number"),
-        ("absent(one)", "unknown check"),
+        ('contains("one", "two")', "wrong number"),
+        ('absent("one")', "unknown check"),
     ]:
-        pipeline.write_text(original.replace("contains(one)", wrong))
+        pipeline.write_text(original.replace('contains("one")', wrong))
         assert message in run("check", pipeline, success=False).stderr
 
 print("Artifact checks passed: parameters, defaults, opt-outs, stage inputs and diagnostics.")
@@ -151,31 +152,31 @@ with tempfile.TemporaryDirectory(prefix="spit-tools-") as temporary:
     (folder / "data").mkdir()
     (folder / "script.py").write_text("print('hello')\n")
     pipeline = folder / "pipeline.spit"
-    pipeline.write_text("""tool python
-source script : Script .py here
-path script: script.py
-operation run(script: Script) -> Text
-uses run: python
-command run: python3 {script} > {@output}
-result = run(script)
-path result: output.txt
+    pipeline.write_text("""tool: python
+source script: FILE(Script, ext: ".py", under: "pipeline")
+    path: "script"
+operation run: (script: FILE(Script, ext: ".py")) -> FILE(Text, ext: ".txt")
+    uses: [python]
+    command: python3 {script} > {output}
+product result: run(script)
+    path: "output"
 """)
     recipe = folder / "recipe.spitin"
-    recipe.write_text("pipeline pipeline.spit\nroot data\ntools from runtime.spitenv\n")
+    recipe.write_text('pipeline: "pipeline.spit"\nroot: "data"\ntools: "runtime.spitenv"\n')
     environment = folder / "runtime.spitenv"
-    environment.write_text("tools:\n    python: probe python3 --version\n")
+    environment.write_text('tools:\n    python: PROBE(["python3", "--version"])\n')
     document = json.loads(run("dag", recipe).stdout)
     assert document["external_inputs"][0]["under"] == "pipeline_folder"
     assert document["jobs"][0]["tools"] == ["python"]
     assert document["tools"][0]["probe"] == ["python3", "--version"]
     environment.write_text("tools:\n")
     assert "no identity" in run("dag", recipe, success=False).stderr
-    environment.write_text("tools:\n    python: python-3\n")
+    environment.write_text('tools:\n    python: IDENTITY("python-3")\n')
     assert json.loads(run("dag", recipe).stdout)["tools"][0]["identity"] == "python-3"
     (folder / "script.py").unlink()
     assert "pipeline-local source file is missing" in run("dag", recipe, success=False).stderr
     (folder / "script.py").write_text("print('hello')\n")
-    pipeline.write_text(pipeline.read_text().replace("uses run: python", "uses run: unknown"))
+    pipeline.write_text(pipeline.read_text().replace("uses: [python]", "uses: [unknown]"))
     assert "undeclared tool" in run("check", pipeline, success=False).stderr
 
 print("Tools and here sources passed: identities, probes, source roots and missing tools.")

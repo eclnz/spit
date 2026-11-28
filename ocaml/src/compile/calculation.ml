@@ -143,8 +143,19 @@ and prefix state depth =
   else number state
 
 let parse operation (input : string located) =
-  let state = { operation; input = input.span; cursor = input.span.start; nodes = 0 } in
-  let* value = expression state 0 0 in
-  whitespace state;
-  if state.cursor <> state.input.finish then failure state "unexpected calculation text"
-  else Ok value
+  let source = input.value in
+  let state =
+    {
+      operation;
+      input = { source; start = 0; finish = String.length source };
+      cursor = 0;
+      nodes = 0;
+    }
+  in
+  let result =
+    let* value = expression state 0 0 in
+    whitespace state;
+    if state.cursor <> state.input.finish then failure state "unexpected calculation text"
+    else Ok value
+  in
+  Result.map_error (fun (error : Data.error) -> { error with span = Some input.span }) result
