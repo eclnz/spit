@@ -65,93 +65,121 @@ Agreed in discussion; not yet built.
 Still proposed:
 
 1. Each operation's `command`, `verify`, `calculate`, `steps`, `resources`, `uses` and `anchored` are children of its declaration, replacing `command NAME:` and the other top-level lines that repeat its name. Operations are then declared at the top of a file, not in a stage, which keeps indentation to two levels; a stage's `default uses:` stops reaching them.
-2. `product` is required on every step, with a `product:` block for several.
+2. `product` is required on every step, written `product name: call(...)` with the call as its value, and a `product:` block holds several.
+3. Sources and products take children too, so a path rule or a gate sits under the source or product it belongs to rather than on a line that repeats its name: `source reading: file(...)` with a `path:` child, `product cleaned: clean(...)` with a `path:` child. A declared type and dimensions become children of the product, replacing `product x: Mean [region] = ...`.
 
-### D15. Delimiters carry structure, not spaces
+### D15. Values are calls, lists, records, names, numbers and strings
 
-Draft, not yet agreed or built.
+Draft, agreed in discussion; not yet built.
 
-- Several constructs are parsed by splitting on spaces and reading the words by position or by their first character: source and output descriptions (`Readings .csv [region, site] @check(rows(5))`, `Bundle / from x`), call selectors (`reading @vary(day) @where(site=dune)`), the recipe's sentences (`root data`, `tools from f`, `review x from f`, `exclude [region, site] where reading count<2`), the entity format (`{@key}={@value} separated "_"`), `use stats: file [a, b]`, and the extension, read from the first `.` after a path rule's last placeholder. Each needs its own rule and its own errors, such as "write `Type .ext / [dims] @gates` in that order", and the extension rule broke `{id}_acq-1.5T.mat`. A recipe comment also carries data: the text after `#` becomes a removal's reason.
-- **Fix:** whitespace is insignificant between tokens, as in JSON; delimiters carry the structure. A value is a name, a number, quoted text, a path template, a list `[a, b]`, a record `{key: value, ...}` or a call `f(...)`. Command lines are the one exception: their words are shell words. Comments carry nothing.
-- A record has two layouts that mean the same data, as YAML's flow and block styles do: `{key: value, ...}` on one line, or the keyword's line followed by indented `key: value` lines. A list in block layout is one entry per indented line. A keyword's block of entries and its single lines both stay (D14).
-- An unknown key, a missing required key or a value of the wrong kind is an error that names the key, so no error depends on the order of parts.
+- Several constructs are parsed by splitting on spaces and reading the words by position or by their first character: source and output descriptions (`Readings .csv [region, site] @check(rows(5))`, `Bundle / from x`), ports (`many Readings @min(2)`), call selectors (`reading @vary(day) @where(site=dune)`), the recipe's sentences (`root data`, `tools from f`, `exclude [region, site] where reading count<2`), the entity format (`{@key}={@value} separated "_"`), `use stats: file [a, b]` and `.spitenv` probes. The extension is read from the first `.` after a path rule's last placeholder. Each needs its own reader and its own errors, such as "write `Type .ext / [dims] @gates` in that order"; the extension rule broke `{id}_acq-1.5T.mat`, and a recipe comment carries data, the reason of a removal.
+- **Fix:** a token is a name, a number, a string or punctuation, and whitespace between tokens means nothing. A value is one of:
+  - a call, `name(subject, key: value, ...)`, for anything that builds, wraps or qualifies a thing: at most one positional argument, its subject, and every other argument named;
+  - a list, `[a, b]`;
+  - a record, `{key: value, ...}`, only for data whose keys the user chooses, such as entity values and labels;
+  - a name, number or string.
+- A declaration's fixed settings are its children: indented `key: value` lines under it (D14). A value inside brackets may run over several lines, so a long signature or call wraps without continuation rules, and a trailing comma is allowed.
+- **Names** are letters, digits and `_`, starting with a letter or `_`, with `$Kind`, `stats.nonempty` and `!looked_at` as forms of a name. **Strings** are in double quotes with JSON's escapes, `\"` and `\\`: paths, path templates, extensions, globs, file names, reasons and amounts with units are strings. A dimension value takes the text of a name, number or string as written, so `run: 01` keeps its leading zero and `day: "2025-01-17"` is quoted because it is not a name. A command is not a value: `command:` takes the rest of its line, or an indented block, as shell text.
+- **Parsing** is context-free: the parser builds call, list and record nodes without knowing what a name is. One later pass checks each node against a schema of the known calls (`many`, `file`, `folder`, `view`, `count`, `has`, `missing`, `groups`, `format`, `probe`, `identity` and the gates) and of each declaration's children. An unknown argument or child, a missing required one, or a value of the wrong kind is one error that names the key, and no error depends on the order of parts. Recipes and `.spitenv` files use the same parser, so their errors have lines and columns.
+- A comment carries nothing. `#` begins a comment outside a string.
 
 Each construct, before and after:
 
-- **Source descriptions.** Keys: `type`, `ext`, `dims`, `kind` (`file` by default, or `folder`), `under` (`pipeline` for a file beside the pipeline, replacing `here`), `check`, `screen` and `review`, each a list.
+- **Sources.** `file(Type, ...)` and `folder(Type, ...)` take `ext`, `dims`, `under` (`"pipeline"` for a file beside the pipeline, replacing `here`), `check`, `screen` and `review`. A source's path rule and gates may be its children.
 
   ```text
   source reading: Readings .csv [region, site, day] @check(rows(5))
+  path reading: {region}/{site}/{day}.csv
   source trip: Notes / [trip]
   source tabulate: Script .py here
 
-  source reading: {type: Readings, ext: .csv, dims: [region, site, day], check: [rows(5)]}
-  source trip: {type: Notes, kind: folder, dims: [trip]}
-  source tabulate: {type: Script, ext: .py, under: pipeline}
+  source reading: file(Readings, ext: ".csv", dims: [region, site, day], check: [rows(5)])
+      path: "{region}/{site}/{day}"
+  source trip: folder(Notes, dims: [trip])
+  source tabulate: file(Script, ext: ".py", under: "pipeline")
   ```
 
-- **Ports and outputs.** The same record. `many: true` and `min` replace `many` and `@min`; `kind: folder` with `seed: port` replaces `/ from port`, and `kind: view` replaces `/ view`.
+- **Ports and outputs.** A type alone, or a call: `many(Type, min: n)` for a collection, `file`, `folder(Type, seed: port)` for a folder seeded from an input, and `view(Type)` for a directory view.
 
   ```text
   operation clean(days: many Readings @min(2), offset: Offset) -> Readings .csv @review(looked_at)
   operation order(board: Table) -> (sorted: Table .tsv, counts: Table .txt @check(!stats.nonempty))
   operation catalogue(bundle: Bundle) -> Catalogue / from bundle
+  operation pack(mean: Text, card: Text) -> Pack / view
 
-  operation clean: (days: {type: Readings, many: true, min: 2}, offset: Offset) -> {type: Readings, ext: .csv, review: [looked_at]}
-  operation order: (board: Table) -> (sorted: {type: Table, ext: .tsv}, counts: {type: Table, ext: .txt, check: [!stats.nonempty]})
-  operation catalogue: (bundle: {type: Bundle, kind: folder}) -> {type: Catalogue, kind: folder, seed: bundle}
+  operation clean: (
+      days: many(Readings, min: 2),
+      offset: Offset,
+  ) -> file(Readings, ext: ".csv", review: [looked_at])
+  operation order: (board: Table) -> (
+      sorted: file(Table, ext: ".tsv"),
+      counts: file(Table, ext: ".txt", check: [!stats.nonempty]),
+  )
+  operation catalogue: (bundle: folder(Bundle)) -> folder(Catalogue, seed: bundle)
+  operation pack: (mean: Text, card: Text) -> view(Pack)
   ```
 
-  A port or output that is only a type writes the type alone, as `offset: Offset` and `(board: Table)` above. That is the one shorthand: a type name stands for `{type: Name}`.
+- **Types.** Type arguments are a call's arguments, so `<>` goes.
 
-- **Call selectors.** A record after the argument, so the words between them stop mattering. Keys: `vary`, `each` and `same`, each a list; `where`, a record; `first` or `last`, a dimension.
+  ```text
+  type Readings<$Kind>
+  source reading: Readings<Raw> .csv [region, site, day]
+
+  type: Readings($Kind)
+  source reading: file(Readings(Raw), ext: ".csv", dims: [region, site, day])
+  ```
+
+- **Call selectors.** A product named with arguments selects from it. `vary`, `each` and `same` take lists; `where` takes a record; `first` and `last` take a dimension.
 
   ```text
   cleaned = clean(reading @vary(day), calibration)
   forecast = predict(reading, model @each(scenario), parameters)
   calibrated = apply(signal, calibration @where(revision=2) @same(site))
 
-  cleaned = clean(reading {vary: [day]}, calibration)
-  forecast = predict(reading, model {each: [scenario]}, parameters)
-  calibrated = apply(signal, calibration {where: {revision: 2}, same: [site]})
+  product cleaned: clean(reading(vary: [day]), calibration)
+  product forecast: predict(reading, model(each: [scenario]), parameters)
+  product calibrated: apply(signal, calibration(where: {revision: 2}, same: [site]))
   ```
 
-- **Extensions.** A path rule never holds the extension. The declared or default extension is appended to the rule's text, so a `.` in a rule is ordinary text, and `+.ext` and the first-dot rule go.
+- **Extensions.** A path rule never holds the extension: the declared or default extension is appended to the rule's text, so a `.` in a rule is ordinary text, and `+.ext` and the first-dot rule go.
 
   ```text
-  path reading: {region}/{site}/{day}.csv
   path indexed: {cleaned$dir}/{cleaned$stem}.csv.idx
 
-  path reading: {region}/{site}/{day}
-  path indexed: {cleaned$dir}/{cleaned$stem}.csv
+  product indexed: index(cleaned)
+      path: "{cleaned$dir}/{cleaned$stem}.csv"
   ```
 
-  `indexed` declares `ext: .idx`, which makes `site=dune.csv.idx`.
+  `index` declares `file(Index, ext: ".idx")`, which makes `site=dune.csv.idx`.
 
 - **Imports, resources, tools and gates.**
 
   ```text
-  use stats: stats_mock.spit [nonempty, average, what_if]
+  use stats: ../shared/stats.spit [nonempty, average, what_if]
   resources table: cores=1, memory=64M
   uses write: python, !awk
   default check: stats.nonempty
 
-  use stats: {file: stats_mock.spit, names: [nonempty, average, what_if]}
-  resources table: {cores: 1, memory: 64M}
-  uses write: [python, !awk]
+  use stats: "../shared/stats.spit"
+      names: [nonempty, average, what_if]
+  operation table: (script: Script, means: many(Mean)) -> file(Table, ext: ".tsv")
+      cores: 1
+      memory: "64M"
+  operation write: (board: Table) -> (report: Text, summary: Text)
+      uses: [python, !awk]
   default check: [stats.nonempty]
   ```
 
-- **Entity spelling.** Labels move into the format record.
+- **Entity spelling.** Labels move into the format.
 
   ```text
   default entities: {@key}={@value} separated "_"
   entities site: place
 
-  default entities: {format: "{@key}={@value}", separator: "_", labels: {site: place}}
+  default entities: format("{@key}={@value}", separator: "_", labels: {site: place})
   ```
 
-- **Recipes.** Every line is `keyword: value`. A rule's reason is a `reason` field, and conditions are calls: `count(source)`, `count(contexts[dims])`, `has(source, {dim: value})` and `missing(source, {dim: value})`, compared with `==`, `!=`, `<`, `<=`, `>` or `>=`.
+- **Recipes.** Every line is `keyword: value`. An artifact or a group is named by a call with its dimensions, conditions are calls compared with `==`, `!=`, `<`, `<=`, `>` or `>=`, and a reason is a child.
 
   ```text
   pipeline v4_survey.spit
@@ -166,27 +194,36 @@ Each construct, before and after:
   require [region] where contexts[region,site] count>=2
   review looked_at from ../survey/qc/looked_at.csv
 
-  pipeline: v4_survey.spit
-  root: ../survey
-  tools: ../shared/network.spitenv
-  exclude: {artifact: reading {region: valley, site: sedge, day: 2025-01-17}, reason: "the sensor lay in grass cuttings"}
-  exclude: {group: {region: highland}}
-  exclude:
-      {groups: [region, site], when: count(reading) < 2}
-      {groups: [region, site], when: has(reading, {day: 2025-01-21})}
-  prefer: {path: "*/*/calibration.txt", reason: "dune was recalibrated in 2025"}
-  require: {groups: [region], when: count(contexts[region, site]) >= 2}
-  review looked_at: {file: ../survey/qc/looked_at.csv}
+  pipeline: "v4_survey.spit"
+  root: "../survey"
+  tools: "../shared/network.spitenv"
+  exclude: reading(region: valley, site: sedge, day: "2025-01-17")
+      reason: "the sensor lay in grass cuttings"
+  exclude: group(region: highland)
+  exclude: groups([region, site], when: count(reading) < 2)
+  exclude: groups([region, site], when: has(reading, day: "2025-01-21"))
+  prefer: path("*/*/calibration.txt")
+      reason: "dune was recalibrated in 2025"
+  require: groups([region], when: count(contexts([region, site])) >= 2)
+  review looked_at: "../survey/qc/looked_at.csv"
   ```
 
-- **Tool environments.** A tool's identity is a record: `{identity: system-awk}` or `{probe: [python3, --version]}`, replacing `python: probe python3 --version`.
+- **Tool environments.**
+
+  ```text
+  awk: system-awk
+  python: probe python3 --version
+
+  awk: identity("system-awk")
+  python: probe(["python3", "--version"])
+  ```
 
 Open questions:
 
-1. The type-name shorthand for ports and outputs keeps the common case short but is a second spelling of `{type: Name}`. The alternative is to write every port as a record.
-2. A selector record follows its argument after a space, `reading {vary: [day]}`. That relies on whitespace being insignificant before `{`, which holds everywhere else, but a reader may take it for two arguments.
-3. Whether a source may also sit in a stage after D14, where stages hold steps and defaults only, decides where a group of sidecars' default path is written (D13).
-4. `memory: 64M` is a bare word with a unit; JSON would quote it or give a number of bytes.
+1. `name(...)` makes a product when `name` is an operation, selects artifacts when it is a product or a source, and applies a type when it is a type. The compiler always knows which; a reader needs to know what the name is. Types are capitalised; operations and products share lowercase.
+2. A step with several outputs, `product site_mean, site_spread: summarise(thinned)`, needs a form for each output's children, such as its path.
+3. Whether a source may sit in a stage after D14, where stages hold steps and defaults only, decides where a group of sidecars' default path is written (D13).
+4. Whether an extension is a string with its dot, `".csv"`, or a name without it, `csv`, which would also need `nii.gz`.
 
 ### D6. Gate kinds are too alike
 
