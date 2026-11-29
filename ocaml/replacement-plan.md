@@ -16,7 +16,7 @@ The user excludes usability-scenario conversion and editor integration. Neither 
 - [x] Switch CI, formatting hooks and build helpers to OCaml.
 - [ ] Complete compiler parity: [#422](https://github.com/eclnz/spit/issues/422).
 - [ ] Port the removed Rust tests' behaviour as case folders, as `ocaml/test-plan.md` lists test by test.
-- [x] Migrate the user guide to D15 and supported commands. Architecture documentation is excluded while its design is being refined.
+- [x] Migrate the user guide (`3d6ee865`) to D15 and supported commands. Architecture documentation is excluded while its design is being refined.
 - [ ] Coordinate the breaking compiler/runner version bump before merge. Editor integration is outside this work; #423 is not a merge blocker.
 
 The executable, removal and build-migration checkpoints landed in `ec567af5`. The feature remains in progress: retain this plan until the merge preparation described in AGENTS.md.
@@ -136,4 +136,4 @@ The full merged runner suite passes 654 tests with two skips. Timing thresholds 
 
 ## User guide
 
-The user-guide pass replaces repetitive earlier syntax with concise D15 teaching examples, bases the walkthrough on the retained weather references, and describes planning through the supported CLI and runner. Architecture documentation is excluded by the user. All 32 guide language blocks, the starter workflow, weather v1/v3/v4 execution and reuse, six reference plans, rendered local links and the strict site build pass. Installation commands were not reinstalled during this prose-only pass.
+The user-guide pass (`3d6ee865`) replaces repetitive earlier syntax with concise D15 teaching examples, bases the walkthrough on the retained weather references, and describes planning through the supported CLI and runner. Architecture documentation is excluded by the user. All 32 guide language blocks, the starter workflow, weather v1/v3/v4 execution and reuse, six reference plans, rendered local links and the strict site build pass. Installation commands were not reinstalled during this prose-only pass.
