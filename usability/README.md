@@ -19,6 +19,7 @@ The rounds are archived in [`rounds.zip`](rounds.zip), so their records do not w
 | 4 | `rounds/4/README.md` | A small check of the paths work: 3 plans |
 | 5 | `rounds/5/README.md` | Every scenario twice, with the s2 follow-up: 16 trials; only the participants' difficulties were kept |
 | 6 | `rounds/6/README.md` | s7-air end to end: three participants build and run an analysis with spit-bash, with reviews, and with every command of both tools |
+| 7 | `rounds/7/README.md` | The D15 syntax with the OCaml compiler on s7-air's review variant; the runner's review revisions through a move, a correction and its withdrawal; and a review of both command lines |
 
 ## Scenarios
 
@@ -89,6 +90,10 @@ The fifth-round report, `rounds/5/README.md` in `rounds.zip`, covers 16 trials a
 ## Results: round 6
 
 The sixth-round report, `rounds/6/README.md` in `rounds.zip`, covers three end-to-end runs of s7-air, one per variant. Every run finished, with outputs that match the data. It keeps each participant's notes, report, files, outputs and logged calls, and lists 38 findings, filed as eclnz/spit#440 to #446. The most serious is that a review with evidence lets `spit dag` plan a job whose input is missing, with no command and no error.
+
+## Results: round 7
+
+The seventh-round report, `rounds/7/README.md` in `rounds.zip`, covers three runs. d15-a ran s7-air's review variant end to end in the D15 syntax with the OCaml compiler; its language findings are eclnz/spit#448. air-rev3 took the runner of #447 through a move, a correction and its withdrawal: every verdict held and nothing was judged twice, and a move that took one run per review stage was fixed before #447 merged; the rest is #449. roast-a reviewed both command lines, filed as #450 to #454. Each run keeps its notes, report, files, outputs and logged calls.
 
 ## Run it again
 
