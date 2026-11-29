@@ -26,7 +26,7 @@ from .report.reviews import review_json, review_lines, review_reports
 from .report.summary import Summary, left_out
 from .reuse.evidence import Compare
 from .reuse.relabel import relabel
-from .review_sheets import prepare_sheets
+from .review_sheets import Prepared, prepare_sheets
 from .schedule import over_memory
 from .selection import ForceSelection, Selection
 from .slurm import calllog, site
@@ -361,12 +361,14 @@ def _finish_run(
     reviews = review_reports(after, decisions, results)
     failed = bool(summary.failed or summary.not_run)
     try:
-        created = prepare_sheets(after, reviews, decisions)
+        prepared = prepare_sheets(after, reviews, decisions, layout.folder)
     except DagError as exc:
         print(f"error: {exc}", file=sys.stderr)
         failed = True
-        created = set()
-    for line in review_lines(reviews, after_run=True, created=created, verbose=command.verbose):
+        prepared = Prepared(set(), {})
+    for line in review_lines(
+        reviews, after_run=True, created=prepared.created, added=prepared.added, verbose=command.verbose
+    ):
         print(line, file=sys.stderr)
     if command.planning.slurm and controller is not None:
         for line in controller.short_lines(results, state.jobs, run.name):

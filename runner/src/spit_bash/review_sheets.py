@@ -4,19 +4,29 @@ import csv
 import fcntl
 import io
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from . import review_evidence
+from . import review_evidence, review_record
 from .gates import ARTIFACT_COLUMN, EVIDENCE_COLUMN, REVISION_COLUMN
 from .model import Dag, DagError
 from .plan import Decision
 from .report.reviews import Readiness, ReviewReport, Waiting
+from .review_record import Recorded
 
 LEGACY_REVISION = "@path-revision"
 
 
-def prepare_sheets(dag: Dag, reports: list[ReviewReport], decisions: tuple[Decision, ...]) -> set[Path]:
+@dataclass(frozen=True)
+class Prepared:
+    created: set[Path]
+    added: dict[Path, int]
+
+
+def prepare_sheets(
+    dag: Dag, reports: list[ReviewReport], decisions: tuple[Decision, ...], folder: Path | None = None
+) -> Prepared:
     selected = {decision.job.id for decision in decisions}
     hashes: dict[str, str | None] = {}
     dimensions: dict[Path, tuple[str, ...]] = {}
@@ -49,16 +59,30 @@ def prepare_sheets(dag: Dag, reports: list[ReviewReport], decisions: tuple[Decis
             }
 
     created = set()
+    added: dict[Path, int] = {}
+    record = review_record.read(folder or dag.layout.folder) if sheets else {}
+    changed = False
     for path, rows in sheets.items():
-        header = (*dimensions[path], ARTIFACT_COLUMN, EVIDENCE_COLUMN, REVISION_COLUMN, "verdict", "reason")
+        header = (*dimensions[path], ARTIFACT_COLUMN, EVIDENCE_COLUMN, "verdict", "reason")
+        recorded = record.setdefault(str(path), {})
         try:
             if not path.exists() and _create(path, header, rows):
                 created.add(path)
+                recorded.clear()
+                recorded.update(
+                    (key, Recorded(1, row[REVISION_COLUMN])) for key, row in rows.items() if REVISION_COLUMN in row
+                )
+                changed = True
             else:
-                _append(path, rows)
+                count, recorded_more = _append(path, rows, recorded)
+                if count:
+                    added[path] = count
+                changed = recorded_more or changed
         except (OSError, ValueError, csv.Error) as exc:
             raise DagError(f"cannot prepare review file {path}: {exc}") from exc
-    return created
+    if changed:
+        review_record.write(folder or dag.layout.folder, record)
+    return Prepared(created, added)
 
 
 def _write(
@@ -84,16 +108,31 @@ def _create(path: Path, header: tuple[str, ...], rows: dict[str, dict[str, str]]
     return True
 
 
-def _append(path: Path, rows: dict[str, dict[str, str]]) -> None:
+def _append(path: Path, rows: dict[str, dict[str, str]], recorded: dict[str, Recorded]) -> tuple[int, bool]:
     with os.fdopen(os.open(path, os.O_RDWR | os.O_APPEND), "r+b") as file:
         fcntl.flock(file, fcntl.LOCK_EX)
         original = file.read()
         reader = csv.reader(io.StringIO(original.decode("utf-8-sig"), newline=""), strict=True)
         header = tuple(cell.strip() for cell in next(reader, ()))
         if not {ARTIFACT_COLUMN, EVIDENCE_COLUMN, "verdict"}.issubset(header):
-            return
+            return 0, False
         column = header.index(ARTIFACT_COLUMN)
-        if REVISION_COLUMN in header:
+        counts: dict[str, int] = {}
+        if REVISION_COLUMN not in header:
+            for cells in reader:
+                if len(cells) == len(header) and cells[column].strip():
+                    counts[cells[column].strip()] = counts.get(cells[column].strip(), 0) + 1
+            added = {
+                key: row
+                for key, row in rows.items()
+                if REVISION_COLUMN in row
+                and (
+                    (entry := recorded.get(key)) is None
+                    or entry.rows != counts.get(key, 0)
+                    or entry.revision not in (row[REVISION_COLUMN], row.get(LEGACY_REVISION))
+                )
+            }
+        else:
             revision = header.index(REVISION_COLUMN)
             seen = {cells[column].strip(): cells[revision].strip() for cells in reader if len(cells) == len(header)}
             added = {
@@ -101,10 +140,13 @@ def _append(path: Path, rows: dict[str, dict[str, str]]) -> None:
                 for key, row in rows.items()
                 if REVISION_COLUMN in row and seen.get(key) not in (row[REVISION_COLUMN], row.get(LEGACY_REVISION))
             }
-        else:
-            identities = {cells[column].strip() for cells in reader if len(cells) == len(header)}
-            added = {key: row for key, row in rows.items() if key not in identities}
-        if added:
-            ending = "\r\n" if b"\r\n" in original else "\n"
-            separator = b"" if original.endswith((b"\n", b"\r")) else ending.encode("ascii")
-            file.write(separator + _write(header, added, include_header=False, ending=ending))
+        if not added:
+            return 0, False
+        ending = "\r\n" if b"\r\n" in original else "\n"
+        separator = b"" if original.endswith((b"\n", b"\r")) else ending.encode("ascii")
+        file.write(separator + _write(header, added, include_header=False, ending=ending))
+        if REVISION_COLUMN not in header:
+            for key, row in added.items():
+                recorded[key] = Recorded(counts.get(key, 0) + 1, row[REVISION_COLUMN])
+            return len(added), True
+        return len(added), False

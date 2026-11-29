@@ -417,7 +417,7 @@ def _machine_memory() -> int | None:
 def _load(args: argparse.Namespace, prepared: tuple[str, str | None] | None = None) -> Dag:
     source, root = _read_dag(args) if prepared is None else prepared
     bypass = args.action is Action.CLEAN or getattr(args, "bypass_verdicts", False)
-    dag = load_dag(io.StringIO(source), root, bypass_verdicts=bypass)
+    dag = load_dag(io.StringIO(source), root, bypass_verdicts=bypass, runner_folder=_runner_folder(args))
     if not args.files[0].endswith(SPIT_SUFFIXES):
         changed = changed_pipeline_files(dag)
         if changed:
@@ -460,8 +460,18 @@ def _read_dag(args: argparse.Namespace) -> tuple[str, str | None]:
     return result.stdout, None if scan else args.root
 
 
+def _runner_folder(args: argparse.Namespace) -> Path | None:
+    folder = getattr(args, "dir", None)
+    return Path(folder).expanduser().resolve() if folder else None
+
+
 def _current_reviews(
-    source: tuple[str, str | None], dag: Dag, state: Store, force: ForceSelection, compare: Compare
+    source: tuple[str, str | None],
+    dag: Dag,
+    state: Store,
+    force: ForceSelection,
+    compare: Compare,
+    runner_folder: Path | None = None,
 ) -> Dag:
     wire, root = source
     stale: frozenset[int] = frozenset()
@@ -478,7 +488,7 @@ def _current_reviews(
         if not out_of_date:
             break
         stale |= out_of_date
-        dag = load_dag(io.StringIO(wire), root, stale_review_makers=stale)
+        dag = load_dag(io.StringIO(wire), root, stale_review_makers=stale, runner_folder=runner_folder)
     return dag
 
 
@@ -708,7 +718,7 @@ def main(argv: list[str] | None = None) -> int:
         state = Store(layout.state, write=writes_state)
         if source is not None and everything.review_makers:
             force = selected.matched_ids if args.force else False
-            current = _current_reviews(source, everything, state, force, Compare(args.compare))
+            current = _current_reviews(source, everything, state, force, Compare(args.compare), _runner_folder(args))
             if current is not everything:
                 everything = current
                 selected = select(everything, selection, no_upstream=no_upstream)
@@ -755,12 +765,18 @@ def main(argv: list[str] | None = None) -> int:
             command = _planning_command(args, selected, run)
             if isinstance(command, RunCommand) and source is not None and everything.reviews:
                 reviewed = source
+                folder = _runner_folder(args)
                 force = selected.matched_ids if args.force else False
                 compare = Compare(args.compare)
                 command = replace(
                     command,
                     refresh=lambda: _current_reviews(
-                        reviewed, load_dag(io.StringIO(reviewed[0]), reviewed[1]), state, force, compare
+                        reviewed,
+                        load_dag(io.StringIO(reviewed[0]), reviewed[1], runner_folder=folder),
+                        state,
+                        force,
+                        compare,
+                        folder,
                     ),
                 )
             return plan_or_run(command, dag, everything, selection, state, layout)

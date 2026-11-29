@@ -225,6 +225,8 @@ class ReviewTests(unittest.TestCase):
             path = "work/" + row["@artifact"].split("=")[1].rstrip("]") + ".txt"
             row["@revision"] = revisions(loaded, (path,), {})[1]
             row["verdict"] = "pass"
+        header = [*header[: header.index("verdict")], "@revision", "verdict", "reason"]
+        (self.root / ".spit-bash" / "reviews.json").unlink()
         with self.csv.open("w", newline="") as output:
             writer = csv.DictWriter(output, header)
             writer.writeheader()
@@ -255,6 +257,42 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(report.count("ready to inspect: "), 3)
         self.assertIn("and 2 more ready to inspect, each with its evidence in", report)
         self.assertEqual(self.run_saved(dag, "--verbose").count("ready to inspect: "), 5)
+
+    def test_the_sheet_holds_no_revision_and_the_runner_keeps_it(self):
+        dag = self.saved()
+        self.run_saved(dag)
+        self.assertNotIn(b"@revision", self.csv.read_bytes())
+        record = json.loads((self.root / ".spit-bash" / "reviews.json").read_text())
+        self.assertEqual(sorted(record["sheets"][str(self.csv.resolve())]), ["made[sub=01]", "made[sub=02]"])
+
+    def test_losing_the_runners_folder_asks_for_each_verdict_once_more(self):
+        dag = self.saved()
+        self.run_saved(dag)
+        self.verdicts("pass", "pass")
+        self.run_saved(dag)
+        (self.root / ".spit-bash").rename(self.root / "lost")
+        call("adopt", dag)
+        report = self.run_saved(dag)
+        self.assertIn("on the 2 rows this run added", report)
+        rows = list(csv.DictReader(io.StringIO(self.csv.read_text())))
+        self.assertEqual([row["verdict"] for row in rows], ["pass", "pass", "", ""])
+        self.verdicts("pass", "pass")
+        report = self.run_saved(dag)
+        self.assertNotIn("held for review", report)
+
+    def test_a_row_deleted_by_hand_asks_again(self):
+        dag = self.saved()
+        self.run_saved(dag)
+        self.verdicts("pass", "pass")
+        self.run_saved(dag)
+        (self.root / "data/01.txt").write_text("changed\n")
+        self.run_saved(dag)
+        lines = self.csv.read_text().splitlines()
+        self.assertEqual(len(lines), 4)
+        self.csv.write_text("\n".join(lines[:-1]) + "\n")
+        report = self.run_saved(dag)
+        self.assertIn("on the 1 row this run added", report)
+        self.assertFalse((self.root / "last/01.txt").read_text() == "changed\n")
 
     def test_changed_review_inputs_require_a_fresh_verdict(self):
         pipeline = (
@@ -296,7 +334,6 @@ class ReviewTests(unittest.TestCase):
                 rows = list(csv.DictReader(source))
             self.assertEqual(rows[:2], original)
             self.assertEqual(rows[-1]["@artifact"], "fits[sub=01]")
-            self.assertNotEqual(rows[-1]["@revision"], rows[-2]["@revision"])
             self.assertEqual(rows[-1]["verdict"], "")
             saved = self.csv.read_bytes()
             self.run_saved(dag, "--stage", "analysis")
@@ -400,10 +437,9 @@ default path: out/{@product}/{sub}.txt
         report = self.run_saved(dag, "--entity", "sub=01")
         self.assertIn(f"record verdicts in {self.root.resolve() / relative}, created by this run", report)
         header, row = list(csv.reader(io.StringIO(sheet.read_text())))
-        self.assertEqual(header, ["sub", "@artifact", "@evidence", "@revision", "verdict", "reason"])
+        self.assertEqual(header, ["sub", "@artifact", "@evidence", "verdict", "reason"])
         self.assertEqual(row[:3], ["01", "made[sub=01]", str(self.root.resolve() / "work/01.txt")])
-        self.assertRegex(row[3], r"^[0-9a-f]{64}$")
-        self.assertEqual(row[4:], ["", ""])
+        self.assertEqual(row[3:], ["", ""])
         row[0] = "1"
         row[-2:] = ["pass", "checked, by QC"]
         with sheet.open("w", newline="") as output:
@@ -415,8 +451,7 @@ default path: out/{@product}/{sub}.txt
         self.assertEqual(rows[:2], [header, row])
         self.assertEqual(len(rows), 3)
         self.assertEqual(rows[2][:3], ["02", "made[sub=02]", str(self.root.resolve() / "work/02.txt")])
-        self.assertRegex(rows[2][3], r"^[0-9a-f]{64}$")
-        self.assertEqual(rows[2][4:], ["", ""])
+        self.assertEqual(rows[2][3:], ["", ""])
         self.assertTrue((self.root / "last/01.txt").exists())
         self.assertFalse((self.root / "last/02.txt").exists())
         populated = sheet.read_bytes()
@@ -465,7 +500,7 @@ path last: last.txt
         dag = self.saved(pipeline)
         self.run_saved(dag)
         header, row = list(csv.reader(io.StringIO(self.csv.read_text())))
-        self.assertEqual(header, ["@artifact", "@evidence", "@revision", "verdict", "reason"])
+        self.assertEqual(header, ["@artifact", "@evidence", "verdict", "reason"])
         self.assertEqual(row[0], "made")
         row[-2] = "pass"
         with self.csv.open("w", newline="") as output:

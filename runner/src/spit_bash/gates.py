@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import csv
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 
 from . import review_evidence, schema
 from .model import Admission, AppliedVerdict, Dag, DagError, Review, Target
+from .review_record import Record, Recorded
 
 ARTIFACT_COLUMN = "@artifact"
 EVIDENCE_COLUMN = "@evidence"
@@ -50,8 +51,9 @@ class Sheet:
         )
 
 
-def _read(path: Path, dimensions: list[str]) -> Sheet:
+def _read(path: Path, dimensions: list[str], recorded: dict[str, Recorded]) -> Sheet:
     groups: dict[tuple[str, ...], dict[tuple[str, ...], list[Row]]] = {}
+    counts: dict[str, int] = {}
     line = 1
     try:
         with path.open(encoding="utf-8-sig", newline="") as source:
@@ -60,10 +62,11 @@ def _read(path: Path, dimensions: list[str]) -> Sheet:
             if "verdict" not in header or len(set(header)) != len(header):
                 raise ValueError("expected a header row with distinct columns including `verdict`")
             generated = ARTIFACT_COLUMN in header and EVIDENCE_COLUMN in header
-            revisioned = generated and REVISION_COLUMN in header
+            revisioned = generated
+            in_sheet = generated and REVISION_COLUMN in header
             revisions: dict[str, Row | None] = {}
             metadata: tuple[str, ...] = (ARTIFACT_COLUMN, EVIDENCE_COLUMN) if generated else ()
-            if revisioned:
+            if in_sheet:
                 metadata += (REVISION_COLUMN,)
             for column in header:
                 if column not in ("verdict", "reason", *metadata) and column not in dimensions:
@@ -81,9 +84,14 @@ def _read(path: Path, dimensions: list[str]) -> Sheet:
                 word = fields.pop("verdict")
                 if revisioned:
                     identity = fields[ARTIFACT_COLUMN]
-                    revision = fields[REVISION_COLUMN]
-                    if not identity or not revision:
-                        raise ValueError("a review row must name an artifact and its revision")
+                    revision = fields[REVISION_COLUMN] if in_sheet else None
+                    if not identity or (in_sheet and not revision):
+                        raise ValueError(
+                            "a review row must name an artifact and its revision"
+                            if in_sheet
+                            else f"a review row must name an artifact in `{ARTIFACT_COLUMN}`"
+                        )
+                    counts[identity] = counts.get(identity, 0) + 1
                     if word and word not in ("pass", "fail"):
                         raise ValueError(f"verdict `{word}` must be `pass` or `fail`")
                     reason = " ".join(fields.get("reason", "").split()) or None
@@ -112,6 +120,12 @@ def _read(path: Path, dimensions: list[str]) -> Sheet:
     except (OSError, ValueError, csv.Error) as exc:
         raise DagError(f"review file {path} line {line}: {exc}") from exc
     _check_conflicts(path, groups)
+    if revisioned and not in_sheet:
+        for identity, row in revisions.items():
+            entry = recorded.get(identity)
+            bound = entry.revision if entry is not None and entry.rows == counts[identity] else None
+            if row is not None:
+                revisions[identity] = replace(row, revision=bound)
     return Sheet(True, groups, generated, revisions if revisioned else None)
 
 
@@ -163,7 +177,12 @@ def _identity(artifact: schema.Artifact) -> str:
 
 
 def read_reviews(
-    document: schema.SpitDag, screened: set[Scope], producers: Producers, paths: Dag, stale_makers: frozenset[int]
+    document: schema.SpitDag,
+    screened: set[Scope],
+    producers: Producers,
+    paths: Dag,
+    stale_makers: frozenset[int],
+    record: Record | None = None,
 ) -> ReviewDecisions:
     scopes: dict[Scope, Admission] = {}
     reports: list[Review] = []
@@ -193,7 +212,7 @@ def read_reviews(
         path = None if review.file is None else Path(review.file).resolve()
         if path is not None and path not in sheets:
             dimensions = sorted(dimensions_by_file[path])
-            sheets[path] = (dimensions, _read(path, dimensions))
+            sheets[path] = (dimensions, _read(path, dimensions, (record or {}).get(str(path), {})))
         sheet = Sheet(False, {}) if path is None else sheets[path][1]
         unmatched = {row.line for group in sheet.groups.values() for rows in group.values() for row in rows}
         if sheet.revisions is not None:
