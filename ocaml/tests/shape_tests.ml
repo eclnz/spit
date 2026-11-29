@@ -91,7 +91,7 @@ let tests =
           "logs/web1/2026-09-01.log.gz";
           "logs/README.txt";
         ]
-      ~texts:[] ~gap:"the unmatched-file report waits for #418 to settle `spit inputs`"
+      ~texts:[] ~gap:"the specified unmatched-file report is not implemented (#418)"
       "a_file_failing_the_shape_is_counted_as_unmatched"
       "operation read_log: (x: FILE(ext: \".log\")) -> FILE(ext: \".txt\")\n\
       \    command:\n\
@@ -106,7 +106,7 @@ let tests =
     test
       ~sources:[ source "log" ~typ:"" ~path:"logs/{server}/{DATE(date)}.log" [ "server"; "date" ] ]
       ~datasets:[] ~files:[ "logs/web1/notes.log" ] ~texts:[]
-      ~gap:"nearest-file hints are ported with missed_sources"
+      ~gap:"nearest-file hints are not implemented (#426)"
       "the_nearest_file_shows_the_rule_with_its_shape"
       "operation read_log: (x: FILE(ext: \".log\")) -> FILE(ext: \".txt\")\n\
       \    command:\n\

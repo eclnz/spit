@@ -125,29 +125,36 @@ let tests =
               "[\"out/first/sub_1-ses_2.txt\",\"out/second/subject=1__ses=2.txt\",\"out/third/subject=1__ses=2.txt\"]";
           ] );
       ];
-    test
-      ~sources:[ source "raw" ~typ:"" ~path:"" [ "sub"; "ses" ] ]
-      ~datasets:[] ~files:[ "rec/sub-1_ses-2.txt" ] ~texts:[]
-      ~gap:"`default entities` in a recipe is ported with the inputs tests"
-      "a_recipe_spelling_spells_the_recipes_own_source_rules"
-      "operation copy: (x: FILE(ext: \".txt\")) -> FILE(ext: \".txt\")\n\
-      \    command:\n\
-      \        cp {x} {output}\n\
-       default entities: ENTITY_FORMAT(assignment: \"_\", separator: \"-\")\n\
-       default path: \"out/{PRODUCT()}/{ENTITIES()}\"\n\
-       source raw: FILE(ext: \".txt\", dims: [sub, ses])\n\
-       product first: copy(raw)\n"
+    test "a_recipe_uses_the_pipeline_entity_format_for_source_and_output_paths"
+      ~files:[ "rec/sub_1-ses_2.txt" ]
+      {|operation copy: (x: FILE(ext: ".txt")) -> FILE(ext: ".txt")
+    command: cp {x} {output}
+default entities: ENTITY_FORMAT(assignment: "_", separator: "-")
+default path: "out/{PRODUCT()}/{ENTITIES()}"
+source raw: FILE(ext: ".txt", dims: [sub, ses])
+product first: copy(raw)
+|}
       [
-        ( Recipe
-            "pipeline pipeline.spit\n\
-             root data\n\
-             default entities: {key}-{value} separated \"_\"\n\
-             inputs:\n\
-            \    raw: rec/{ENTITIES()}.txt\n",
+        recipe
+          {|pipeline: "pipeline.spit"
+root: "data"
+inputs:
+    raw: "rec/{ENTITIES()}"
+|}
           [
-            at "external_inputs.0.path" "\"rec/sub-1_ses-2.txt\"";
-            at "jobs.*.outputs.output.path" "[\"out/first/sub_1-ses_2.txt\"]";
-          ] );
+            at "external_inputs.0.path" {json|"rec/sub_1-ses_2.txt"|json};
+            at "external_inputs.0.entities" {|{"sub":"1","ses":"2"}|};
+            at "jobs.*.outputs.output.path" {|["out/first/sub_1-ses_2.txt"]|};
+          ];
+      ];
+    test "a_recipe_cannot_override_the_pipeline_entity_format" ""
+      [
+        recipe
+          {|pipeline: "pipeline.spit"
+root: "data"
+default entities: ENTITY_FORMAT(assignment: "-", separator: "_")
+|}
+          [ parses [ Ast.Syntax_error "unknown recipe entry `entities`" ] ];
       ];
     test
       ~sources:[ source "raw" ~typ:"" ~path:"" [ "sub" ]; source "config" ~typ:"" ~path:"" [] ]

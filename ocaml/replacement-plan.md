@@ -15,9 +15,9 @@ The user excludes usability-scenario conversion and editor integration. Neither 
 - [x] Move version ownership to VERSION and migrate the release bump tool.
 - [x] Switch CI, formatting hooks and build helpers to OCaml.
 - [ ] Complete compiler parity: [#422](https://github.com/eclnz/spit/issues/422).
-- [ ] Port the removed Rust tests' behaviour as case folders, as `ocaml/test-plan.md` lists test by test.
+- [ ] Complete the remaining legacy assertion mapping and necessary D15 cases under #422; `ocaml/test-plan.md` records coverage, removed contracts and unresolved mappings separately.
 - [x] Migrate the user guide (`3d6ee865`) to D15 and supported commands. Architecture documentation is excluded while its design is being refined.
-- [ ] Coordinate the breaking compiler/runner version bump before merge. Editor integration is outside this work; #423 is not a merge blocker.
+- [x] Set the shared compiler/runner version to `0.14.0` above dev's `0.13.0` (`a3ef75f5`). Refresh against dev before merge; editor coordination is excluded.
 
 The executable, removal and build-migration checkpoints landed in `ec567af5`. The feature remains in progress: retain this plan until the merge preparation described in AGENTS.md.
 
@@ -137,3 +137,7 @@ The full merged runner suite passes 654 tests with two skips. Timing thresholds 
 ## User guide
 
 The user-guide pass (`3d6ee865`) replaces repetitive earlier syntax with concise D15 teaching examples, bases the walkthrough on the retained weather references, and describes planning through the supported CLI and runner. Architecture documentation is excluded by the user. All 32 guide language blocks, the starter workflow, weather v1/v3/v4 execution and reuse, six reference plans, rendered local links and the strict site build pass. Installation commands were not reinstalled during this prose-only pass.
+
+## Test-port reconciliation
+
+The 917-entry ledger records 136 retained-behavior coverage mappings, 136 removed contracts, 18 benchmark entries, two explicitly deferred reports and 625 entries requiring assertion mapping or new tests. Those 625 entries do not represent 625 missing features. The stale recipe entity-format gap is replaced with pipeline-format inheritance and rejection-of-override tests. Two reporting gaps remain: unmatched files (#418) and nearest-file hints (#426). Native and bytecode plan suites pass 231 cases with those two known gaps. The broader parity and verification work stays open in #422; the source policy and automatic guide checker still need coverage.

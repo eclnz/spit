@@ -1,6 +1,6 @@
 # OCaml test port plan
 
-The Rust compiler's tests were removed with it in `ec567af5`. They tested library types (`parse_fixture`, `ResolvedDag`, `Diagnostic`) and the old syntax, so none port as code. This plan lists each one, 917 in all, with what to do with the behaviour it pinned down. Read any of them with `git show dev:tests/<file>.rs` or `git show dev:src/<file>.rs`.
+The Rust compiler's tests were removed with it in `ec567af5`. They tested library types (`parse_fixture`, `ResolvedDag`, `Diagnostic`) and the old syntax, so none port as code. This plan lists each one, 917 in all, with what to do with the behaviour it pinned down. Read the removed tests at the fixed pre-cutover revision with `git show ec567af5^:tests/<file>.rs` or `git show ec567af5^:src/<file>.rs`. Current `dev` is not a stable reference for this list.
 
 The runner's tests in `runner/tests` remain acceptance tests. The user excludes converting the archived usability scenarios: their old syntax is not an acceptance gate for this work. They are not listed here.
 
@@ -8,12 +8,12 @@ The runner's tests in `runner/tests` remain acceptance tests. The user excludes 
 
 Ported tests are OCaml values in `ocaml/tests`, one module per area, such as `resolution_tests.ml` and `matching_tests.ml`. `plan_tests` runs every test in process through `Driver`, the planning functions the command line uses, and reports every failure.
 
-- A test names its sources, its steps and the records of its dataset. `Plan_support` writes each source's path rule and an empty file for each record, so no test needs a `.spitout`.
-- Most Rust tests were one pipeline with a line changed. A variant is the base test with `vary`, `replace` or `redim` applied, and `replace` fails if the text it replaces is missing, so a variant cannot go stale unnoticed.
+- A case supplies its full D15 pipeline text. `files` creates empty dataset files; `texts` supplies files with contents, including libraries. The optional `sources` metadata maps compact fixture records to on-disk paths; it does not generate source declarations or path rules.
+- Share a fixture where variants test the same contract. Assert the distinct behavior of each variant; helpers named `vary`, `replace` and `redim` are not part of the current `Plan_support` API.
 - `plan`, `plan_in` and `check` run the command; `jobs`, `at`, `same` and `fails` say what it gives. `at` compares a path into the DAG, such as `jobs.*.outputs.output.entities`, with compact JSON.
 - An error test names the problem it expects: `problem (Absent_dimension { product = "raw"; dim = "id"; own_rule = true })` for an error after parsing, a `Problem.t` from `src/problem.ml`, or `parse (Unclosed_bracket)` for a syntax error, an `Ast.problem`. Tests never match the wording, which `Problem.render` and `Diagnostics.render_problem` own, so a message can change without touching a test. `fails` matches words only for a gap whose problem does not exist yet.
 
-The checks in `compiler.py` and `cli.py` move into these modules as their areas are ported.
+Keep `compiler.py` and `cli.py` coverage until an equivalent in-process assertion exists. Their current inventory fixtures still need migration under #418.
 
 ## Actions
 
@@ -21,28 +21,67 @@ The checks in `compiler.py` and `cli.py` move into these modules as their areas 
 - `merge`: the behaviour is covered by a case of a nearby test; check that one covers it and write no case of its own. Unit tests of Rust internals whose behaviour is observable from the command line are merged into the cases of their area.
 - `drop`: not carried over. The note says why.
 - `bench`: a timing claim. It belongs in `profiling/`, not in a test that can fail on a slow machine. Tests about stack depth stay as `port`: they are correctness.
-- `defer`: waits for work excluded from this branch, such as documentation.
+- `defer`: explicitly tracked work outside the current merge scope. Documentation examples are in scope; their automated checker still needs a port.
 
 A heading gives a file's action; a test whose action differs says so after its name. The actions are judged from the test names and a sample of their bodies. Read a test's body before porting it, and change its action if the body disagrees.
 
-## Counts
+## Reconciliation snapshot
 
-- `port`: 650
-- `merge`: 127
-- `drop`: 121
+Every one of the 917 legacy entries below has a disposition. A checked `port` or `merge` entry names coverage for its retained D15 behavior; a checked `drop` records a removed contract. An unchecked `port` or `merge` needs an explicit assertion mapping or new tests. It is **not** evidence of an unimplemented feature. One legacy test may require several current cases, and one current case can cover several legacy tests.
+
+The original action totals were stale. Counting the actual per-entry overrides after this pass gives:
+
+- `port`: 639
+- `merge`: 122
+- `drop`: 136
 - `bench`: 18
-- `defer`: 1
+- `defer`: 2
+
+Coverage status:
+
+- pending: 625
+- drop: 136
+- bench: 18
+- covered: 136
+- defer: 2
+
+Pending mappings by subject (these counts exclude covered entries, removed contracts, benchmarks and explicit deferrals):
+
+- Syntax and layout: 120
+- Diagnostics: 30
+- Types: 54
+- Matching and resolution: 22
+- Composites, imports and stages: 56
+- Path rules, shapes and extensions: 25
+- Placement: beside, sidecars, folders, roots: 62
+- Inputs, discovery and exclusions: 113
+- Checks, reviews, scalars and calculations: 33
+- Tools, resources and streams: 29
+- DAG, CLI output and reports: 54
+- Properties and scale: 22
+- Repository policy and editor support: 5
+
+## Current evidence and actual gaps
+
+- The native and bytecode plan catalog has 231 cases, with two known reporting gaps. Parser tests also check D15 schemas, recovery, shell payloads, Unicode and bounded nesting. `compiler.py`, `cli.py`, retained reference checks and runner integration cover additional contracts; their passing totals are not a substitute for per-entry mapping.
+- Recipe entity-format overrides are removed by D15. The stale gap was replaced by a positive test of pipeline spelling in recipe discovery and output paths, and a typed syntax rejection of a recipe override.
+- The unmatched-file reporting test still fails because there is no report or unmatched result field (#418). Its original body tested `spit inputs --unmatched`; requiring a new field in a DAG is only a temporary gap probe, not an agreed DAG-format change.
+- The nearest-file test still fails because discovery returns `No_files` without a shaped-rule near-match hint (#426). Neither reporting gap is marked covered by the successful shape-filtering tests.
+- The in-process and Python CLI fixtures still use the legacy inventory route in places (#418). Source companion closure and imported-library location edge cases need explicit mapping; weather v3 coverage alone does not certify every import edge case.
+- Artifact tracing and partial planning are absent from the current CLI. They remain unported under #422, while path-rule reports are explicitly deferred under #425. The guide documents the supported commands.
+- Large remaining mapping groups are syntax/diagnostics, declared and polymorphic types, composites/imports/stages, discovery edge cases, command serialization, robustness and scale. Read the original test body and current assertion before changing its checkbox; do not create a duplicate merely because its old name differs.
+- The guide examples were executed manually in `3d6ee865`; the removed automatic fenced-example check is a pending test port. Architecture documentation, archived usability conversion and editor integration are excluded.
 
 ## Decisions
 
 Settled before porting, and applied to the lists below:
 
 - **The editor contract is dropped.** `check --json`, `--stdin`, `--hovers`, UTF-16 columns, diagnostic codes and the `keywords` table are not carried over, with their tests. `dag --json`, which writes the `.spitdag`, stays. spit-vscode loses its diagnostics and hovers until #423 defines what replaces them, and editor integration is excluded by the user; #423 is not a merge blocker.
-- **`artifacts --by-target` stays; `dag --tree` goes.** The by-target trace is the guide's step for finding what a missing file holds up. The text topology renderer and its layout tests are dropped.
-- **The `.spitout` goes, both reading and writing** ([#418](https://github.com/eclnz/spit/issues/418)). Tests whose subject is the file, its round trip or its equivalence with a recipe are dropped. Tests that write an inventory only as a way to give a case its sources move to whatever #418 settles for hand-written records: records in a recipe, or folders of empty files. The OCaml compiler's own `dag pipeline.spit inventory.spitout` form and the cases in `ocaml/tests/compiler.py` that use it go the same way. #418 also leaves open whether `spit inputs` stays as a report.
-- **Blob ids stay.** The runner reads `pipeline_files` and their git blob ids to tell when a pipeline changed (`changed_pipeline_files` in `runner/src/spit_bash/load.py`), and this branch keeps the version-18 contract. The OCaml writer emits an empty `pipeline_files` today, which is a parity gap.
+- **`artifacts --by-target` remains an intended port; `dag --tree` is dropped.** The current CLI implements neither report. Updating the guide to supported commands does not establish missing-artifact or partial-plan parity. Their undecided implementation work stays under #422; no report is marked covered by a runner execution test.
+- **The public `.spitout` contract is removed** ([#418](https://github.com/eclnz/spit/issues/418)). D15 recipes discover files on disk, and `spit inputs` is specified as a report only. The executable still accepts a pipeline plus inventory, and `compiler.py` and `cli.py` use that compatibility path. Removing that route and migrating those fixtures remains work under #418; a dropped legacy round-trip test does not mean the route has been removed.
+- **Provenance and blob ids are implemented.** `output_tests.ml` checks blob hashes and the file table; `provenance_tests.ml` checks nested repeated calls, distinct files with identical contents and primitive job locations. The writer emits DAG v19. These are not open parity gaps.
 - **`check --path-rules` is deferred to #425:** not a merge requirement.
-- **Both policy checks are recreated for OCaml:** modules use only their layer and below, files stay short, and OCaml sources are comment-free, as they already are. AGENTS.md states the comment rule for Rust; it gains the OCaml rule when the agent notes are rewritten for the OCaml tree.
+- **OCaml policy checks still need explicit tests:** module boundaries, implementation file length and comment-free source. `AGENTS.md` already describes OCaml. The Python runner comment check does not enforce OCaml policy.
 
 Shared fixtures that are already language-neutral carry over unchanged: `tests/fixtures/comments.txt` (comment stripping), `tests/fixtures/weekly_stores`, `tests/fixtures/stages`, and the stored outputs in `tests/fixtures/outputs` other than `complete_spitout.txt` and `reviews_spitout.txt`, which are regenerated in the new syntax and compared as goldens.
 
@@ -58,13 +97,13 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] a_step_goes_on_while_its_brackets_are_open
 - [ ] a_block_with_no_entries_is_no_error
 - [ ] a_recipe_writes_its_rules_and_source_paths_in_blocks
-- [ ] the_editor_knows_a_block_entry_and_a_continued_line_by_their_keyword `drop` (the editor contract is dropped; #423)
+- [x] the_editor_knows_a_block_entry_and_a_continued_line_by_their_keyword `drop` (the editor contract is dropped; #423)
 
 ### `clause_spelling.rs`: drop (the clause syntax changed)
 
-- [ ] a_space_after_the_at_of_any_clause_is_rejected_with_its_replacement
-- [ ] the_compact_spelling_is_accepted_for_every_clause
-- [ ] an_unknown_word_after_a_spaced_at_gets_the_error_that_lists_the_clauses
+- [x] a_space_after_the_at_of_any_clause_is_rejected_with_its_replacement
+- [x] the_compact_spelling_is_accepted_for_every_clause
+- [x] an_unknown_word_after_a_spaced_at_gets_the_error_that_lists_the_clauses
 
 ### `collections.rs`: port
 
@@ -88,9 +127,9 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] errors_in_records_written_in_a_recipe_point_at_the_record
 - [ ] command_errors_about_the_operation_point_at_its_name
 - [ ] a_step_output_does_not_repeat_its_inputs_dimension_error
-- [ ] display_in_counts_the_column_in_characters `drop` (tests a Rust Display or helper)
+- [x] display_in_counts_the_column_in_characters `drop` (tests a Rust Display or helper)
 - [ ] steps_point_at_their_parts
-- [ ] lines_are_found_as_str_lines_finds_them `drop` (tests a Rust Display or helper)
+- [x] lines_are_found_as_str_lines_finds_them `drop` (tests a Rust Display or helper)
 
 ### `command_sequences.rs`: port
 
@@ -124,8 +163,8 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] rejects_duplicate_dimension_in_source
 - [ ] rejects_source_inventory_inside_pipeline_file
 - [ ] separate_pipeline_still_parses_without_inventory
-- [ ] flow_form_infers_intermediate_products_and_keeps_inventory_separate
-- [ ] flow_form_requires_operation_declaration_before_use
+- [x] flow_form_infers_intermediate_products_and_keeps_inventory_separate `drop` (D15 declares every product explicitly; flow-form inference is removed)
+- [x] flow_form_requires_operation_declaration_before_use `drop` (flow form is removed; declarations resolve independently of source order)
 - [ ] command_arguments_keep_quoted_hashes_and_strip_comments
 - [ ] equals_command_keeps_colons_in_arguments
 - [ ] shell_source_says_to_put_the_program_on_path
@@ -134,7 +173,7 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] hash_inside_a_word_is_text_as_in_bash
 - [ ] input_port_cannot_shadow_output_placeholder
 - [ ] named_output_cannot_use_the_builtin_placeholder_name
-- [ ] removed_sections_say_what_to_write_instead `drop` (migration diagnostic for an old spelling)
+- [x] removed_sections_say_what_to_write_instead `drop` (migration diagnostic for an old spelling)
 - [ ] a_source_record_may_name_its_file
 - [ ] an_empty_named_contexts_section_records_its_discovery
 - [ ] nested_sources_expand_each_product_and_run
@@ -230,14 +269,14 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 
 - [ ] a_multi_byte_character_in_a_type_is_an_error_with_a_place
 - [ ] a_non_ascii_character_inside_angle_brackets_is_reported_at_it
-- [ ] check_json_reports_the_same_location_and_fails `drop` (the editor contract is dropped; #423)
+- [x] check_json_reports_the_same_location_and_fails `drop` (the editor contract is dropped; #423)
 
 ## Diagnostics (57)
 
 ### `diagnostics.rs`: port
 
 - [ ] validates_external_inventory_and_semantics
-- [ ] checked_diagnosis_retains_the_original_pipeline_and_inventory `drop` (tests a Rust library boundary, not behaviour)
+- [x] checked_diagnosis_retains_the_original_pipeline_and_inventory `drop` (tests a Rust library boundary, not behaviour)
 - [ ] type_errors_point_to_the_exact_flow_step_even_when_operation_is_reused
 - [ ] inferred_type_error_points_to_the_consuming_step
 - [ ] source_inventory_errors_point_to_the_source_line
@@ -269,85 +308,85 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 
 ### `json.rs`: drop (`check --json` is dropped)
 
-- [ ] cli_accepts_stdin_and_returns_json `drop` (the editor contract is dropped; #423)
-- [ ] cli_reports_semantic_error_line_in_json `drop` (the editor contract is dropped; #423)
-- [ ] cli_json_includes_each_severity_and_its_columns `drop` (the editor contract is dropped; #423)
-- [ ] cli_json_columns_count_utf16_code_units `drop` (the editor contract is dropped; #423)
-- [ ] recipe_json_places_pipeline_errors_in_the_pipeline_file `drop` (the editor contract is dropped; #423)
-- [ ] a_code_names_the_variant_of_the_error
+- [x] cli_accepts_stdin_and_returns_json `drop` (the editor contract is dropped; #423)
+- [x] cli_reports_semantic_error_line_in_json `drop` (the editor contract is dropped; #423)
+- [x] cli_json_includes_each_severity_and_its_columns `drop` (the editor contract is dropped; #423)
+- [x] cli_json_columns_count_utf16_code_units `drop` (the editor contract is dropped; #423)
+- [x] recipe_json_places_pipeline_errors_in_the_pipeline_file `drop` (the editor contract is dropped; #423)
+- [x] a_code_names_the_variant_of_the_error
 
 ### `severity.rs`: drop (it compares text with `check --json`, which is dropped)
 
-- [ ] check_and_its_json_give_each_diagnostic_one_severity `drop` (the editor contract is dropped; #423)
-- [ ] every_example_checks_the_same_both_ways
+- [x] check_and_its_json_give_each_diagnostic_one_severity `drop` (the editor contract is dropped; #423)
+- [x] every_example_checks_the_same_both_ways
 
 ### `src/diagnostics/diagnostic.rs`: drop (diagnostic codes were for `check --json`)
 
-- [ ] a_code_is_the_variant_names_in_lower_case
+- [x] a_code_is_the_variant_names_in_lower_case
 
 ### `src/parser/error/body.rs`: drop
 
-- [ ] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
+- [x] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
 
 ### `src/parser/error/check.rs`: drop
 
-- [ ] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
+- [x] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
 
 ### `src/parser/error/command.rs`: drop
 
-- [ ] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
+- [x] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
 
 ### `src/parser/error/declarations.rs`: drop
 
-- [ ] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
+- [x] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
 
 ### `src/parser/error/entities.rs`: drop
 
-- [ ] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
+- [x] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
 
 ### `src/parser/error/flow.rs`: drop
 
-- [ ] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
+- [x] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
 
 ### `src/parser/error/inventory.rs`: drop
 
-- [ ] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
+- [x] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
 
 ### `src/parser/error/lexical.rs`: drop
 
-- [ ] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
+- [x] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
 
 ### `src/parser/error/lower.rs`: drop
 
-- [ ] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
+- [x] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
 
 ### `src/parser/error/operation.rs`: drop
 
-- [ ] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
+- [x] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
 
 ### `src/parser/error/order.rs`: drop
 
-- [ ] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
+- [x] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
 
 ### `src/parser/error/recipe.rs`: drop
 
-- [ ] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
+- [x] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
 
 ### `src/parser/error/resources.rs`: drop
 
-- [ ] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
+- [x] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
 
 ### `src/parser/error/review.rs`: drop
 
-- [ ] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
+- [x] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
 
 ### `src/parser/error/rules.rs`: drop
 
-- [ ] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
+- [x] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
 
 ### `src/parser/error/tools.rs`: drop
 
-- [ ] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
+- [x] each_variant_words_the_text_it_holds `drop` (tests a Rust Display or helper)
 
 ### `warnings.rs`: port
 
@@ -449,29 +488,29 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 
 ### `matching.rs`: port
 
-- [x] a_many_input_can_share_an_operation_with_single_inputs
-- [x] one_aggregate_can_vary_two_dimensions_in_product_order
-- [x] a_call_varies_one_or_several_dimensions
-- [x] a_single_input_of_an_aggregate_must_match_each_group
-- [x] a_missing_broadcast_suggests_the_input_and_dimension
-- [x] an_operation_can_collect_two_products_across_the_same_dimensions
-- [x] collections_that_hold_different_artifacts_are_not_paired
-- [x] collections_must_vary_over_the_same_dimensions
-- [x] where_pins_a_dimension_the_driver_lacks
-- [x] where_filters_the_driver_and_removes_its_dimension_from_the_output
-- [x] selectors_combine_on_one_binding
-- [x] same_matches_on_fewer_dimensions_and_requires_one_artifact
-- [x] selectors_are_checked_against_the_port_and_product
-- [x] each_runs_a_step_for_every_value_an_input_broadcasts
-- [x] a_broadcast_dimension_can_be_collected_again
-- [x] broadcasts_are_checked_against_the_step
-- [x] port_order_does_not_decide_the_driving_input
-- [x] collections_and_jobs_follow_natural_declared_order
-- [x] first_and_last_choose_from_each_ragged_group_after_filtering
-- [x] adding_a_later_artifact_leaves_the_dag_byte_for_byte_unchanged
-- [x] check_validates_selection_dimensions_and_provides_hovers (the selector errors are ported; the hovers are dropped)
-- [x] a_body_can_select_from_its_callers_filtered_input
-- [x] min_rejects_a_collection_that_is_too_small
+- [x] a_many_input_can_share_an_operation_with_single_inputs (coverage: matching_tests.ml)
+- [x] one_aggregate_can_vary_two_dimensions_in_product_order (coverage: matching_tests.ml)
+- [x] a_call_varies_one_or_several_dimensions (coverage: matching_tests.ml)
+- [x] a_single_input_of_an_aggregate_must_match_each_group (coverage: matching_tests.ml)
+- [x] a_missing_broadcast_suggests_the_input_and_dimension (coverage: matching_tests.ml)
+- [x] an_operation_can_collect_two_products_across_the_same_dimensions (coverage: matching_tests.ml)
+- [x] collections_that_hold_different_artifacts_are_not_paired (coverage: matching_tests.ml)
+- [x] collections_must_vary_over_the_same_dimensions (coverage: matching_tests.ml)
+- [x] where_pins_a_dimension_the_driver_lacks (coverage: matching_tests.ml)
+- [x] where_filters_the_driver_and_removes_its_dimension_from_the_output (coverage: matching_tests.ml)
+- [x] selectors_combine_on_one_binding (coverage: matching_tests.ml)
+- [x] same_matches_on_fewer_dimensions_and_requires_one_artifact (coverage: matching_tests.ml)
+- [x] selectors_are_checked_against_the_port_and_product (coverage: matching_tests.ml)
+- [x] each_runs_a_step_for_every_value_an_input_broadcasts (coverage: matching_tests.ml)
+- [x] a_broadcast_dimension_can_be_collected_again (coverage: matching_tests.ml)
+- [x] broadcasts_are_checked_against_the_step (coverage: matching_tests.ml)
+- [x] port_order_does_not_decide_the_driving_input (coverage: matching_tests.ml)
+- [x] collections_and_jobs_follow_natural_declared_order (coverage: matching_tests.ml)
+- [x] first_and_last_choose_from_each_ragged_group_after_filtering (coverage: matching_tests.ml)
+- [x] adding_a_later_artifact_leaves_the_dag_byte_for_byte_unchanged (coverage: matching_tests.ml)
+- [x] check_validates_selection_dimensions_and_provides_hovers (selector errors are covered by `matching_tests.ml`; editor hovers are excluded) (coverage: matching_tests.ml)
+- [x] a_body_can_select_from_its_callers_filtered_input (coverage: matching_tests.ml)
+- [x] min_rejects_a_collection_that_is_too_small (coverage: matching_tests.ml)
 
 ### `multiple_outputs.rs`: port
 
@@ -485,24 +524,24 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] sources_must_agree_with_each_other_and_with_the_line
 - [ ] the_line_names_every_dimension_once_and_no_other
 - [ ] a_written_order_is_a_check_not_an_override
-- [ ] no_product_may_be_named_dimensions `merge` (one reserved-names case)
+- [x] no_product_may_be_named_dimensions `drop` (D15 declaration keywords can be product names; checked with the current binary)
 
 ### `resolver.rs`: port
 
-- [x] expands_one_to_one_over_two_runs
-- [x] reuses_less_specific_t1_across_runs
-- [x] reports_missing_input
-- [x] rejects_secondary_input_with_dimensions_absent_from_driver
-- [x] checks_types_before_concrete_expansion
-- [x] aggregates_each_fixed_dimension_group
-- [x] rejects_accidental_cartesian_product
-- [x] tracks_dependencies_through_full_pipeline
-- [ ] catches_duplicate_source_artifact `merge` (a dataset on disk gives an identity twice only through stars; `messy_sources` covers it)
-- [x] catches_product_cycle
-- [x] source_inventory_changes_job_count_without_changing_pipeline
-- [x] named_ports_and_the_calls_aggregate_shape_are_checked
-- [x] a_many_input_names_its_dimensions_at_the_call
-- [x] pipeline_checks_need_no_inventory (its `command_demo` example waits for the examples in the new syntax)
+- [x] expands_one_to_one_over_two_runs (coverage: resolution_tests.ml)
+- [x] reuses_less_specific_t1_across_runs (coverage: resolution_tests.ml)
+- [x] reports_missing_input (coverage: resolution_tests.ml)
+- [x] rejects_secondary_input_with_dimensions_absent_from_driver (coverage: resolution_tests.ml)
+- [x] checks_types_before_concrete_expansion (coverage: resolution_tests.ml)
+- [x] aggregates_each_fixed_dimension_group (coverage: resolution_tests.ml)
+- [x] rejects_accidental_cartesian_product (coverage: resolution_tests.ml)
+- [x] tracks_dependencies_through_full_pipeline (coverage: resolution_tests.ml)
+- [x] catches_duplicate_source_artifact (coverage: input_rule_tests.ml/two_paths_of_one_identity_without_a_preference_are_an_error)
+- [x] catches_product_cycle (coverage: resolution_tests.ml)
+- [x] source_inventory_changes_job_count_without_changing_pipeline (coverage: resolution_tests.ml)
+- [x] named_ports_and_the_calls_aggregate_shape_are_checked (coverage: resolution_tests.ml)
+- [x] a_many_input_names_its_dimensions_at_the_call (coverage: resolution_tests.ml)
+- [x] pipeline_checks_need_no_inventory (definition checks are covered by `resolution_tests.ml`; reference checks cover the retained examples) (coverage: resolution_tests.ml)
 
 ### `undeclared_files.rs`: port
 
@@ -516,7 +555,7 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] a_calls_steps_are_listed_without_reading_data
 - [ ] a_call_makes_the_jobs_the_steps_it_replaces_made
 - [ ] an_error_leads_back_to_the_call_and_the_line_of_the_body
-- [ ] two_calls_share_no_file
+- [x] two_calls_share_no_file (coverage: provenance_tests.ml/nested_repeated_calls_keep_source_order_and_parent_origins)
 - [ ] checks_add_up_on_the_step_that_makes_an_output
 - [ ] an_import_alone_adds_no_jobs
 
@@ -524,7 +563,7 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 
 - [ ] a_call_becomes_its_bodys_steps_over_the_callers_products
 - [ ] call_input_attachments_reach_nested_readers_and_stay_local_to_one_call
-- [ ] two_calls_file_their_own_products_apart
+- [x] two_calls_file_their_own_products_apart (coverage: provenance_tests.ml/nested_repeated_calls_keep_source_order_and_parent_origins)
 - [ ] a_call_in_a_body_is_expanded_in_turn_and_in_the_callers_stage
 - [ ] a_body_is_checked_where_it_is_declared
 - [ ] a_call_is_checked_at_the_call
@@ -532,15 +571,15 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] an_operation_with_a_body_needs_no_command_and_its_call_uses_it
 - [ ] an_imported_operation_brings_the_operations_its_body_calls
 - [ ] checks_on_a_bodys_ports_and_outputs_run_on_the_steps_that_read_and_make_them
-- [ ] the_spitdag_names_each_file_read_each_call_and_where_each_job_comes_from
+- [x] the_spitdag_names_each_file_read_each_call_and_where_each_job_comes_from (coverage: provenance_tests.ml and output_tests.ml)
 - [ ] counts_list_a_calls_steps_under_it_and_commands_say_where_a_job_comes_from
 - [ ] an_error_in_a_call_points_at_the_argument_the_caller_gave_and_into_the_body
 - [ ] an_error_in_an_imported_nested_call_relates_each_call_and_the_step
 - [ ] what_cannot_be_made_names_the_call_it_comes_from
-- [ ] hovers_on_a_call_describe_the_call_and_the_steps_it_expands_to `drop` (the editor contract is dropped; #423)
+- [x] hovers_on_a_call_describe_the_call_and_the_steps_it_expands_to `drop` (the editor contract is dropped; #423)
 - [ ] a_call_is_not_named_as_an_import_is
 - [ ] calls_list_each_written_call_with_its_steps_and_the_calls_in_them
-- [ ] a_step_written_in_the_pipeline_says_which_line_of_which_file_it_is
+- [x] a_step_written_in_the_pipeline_says_which_line_of_which_file_it_is (coverage: provenance_tests.ml/a_primitive_step_keeps_its_written_location)
 
 ### `imports.rs`: port
 
@@ -548,7 +587,7 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] import_errors_point_to_the_use_line
 - [ ] messages_name_a_library_from_the_pipelines_folder
 - [ ] diagnostics_resolve_imports_using_pipeline_location
-- [ ] an_operation_a_library_declares_in_a_stage_may_be_used_anywhere
+- [x] an_operation_a_library_declares_in_a_stage_may_be_used_anywhere `drop` (D15 operations are declared at file level; parser/schema tests enforce declaration placement)
 - [ ] a_local_operation_may_not_take_an_imported_name
 - [ ] an_imported_source_keeps_its_path_rule_under_its_alias
 - [ ] quoted_import_path_can_contain_as
@@ -565,7 +604,7 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 
 - [ ] steps_belong_to_the_stage_whose_block_holds_them
 - [ ] an_unindented_line_ends_a_stage
-- [ ] no_product_may_be_named_stage `merge` (one reserved-names case)
+- [x] no_product_may_be_named_stage `drop` (D15 declaration keywords can be product names; checked with the current binary)
 - [ ] jobs_carry_their_stage
 - [ ] a_stage_path_rule_covers_only_that_stage
 - [ ] stage_placeholder_needs_a_stage
@@ -582,10 +621,10 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] nested_stages_may_read_from_each_other_in_a_cycle
 - [ ] a_nested_stage_may_read_from_its_outer_stage_and_siblings
 - [ ] a_stage_whose_steps_are_all_nested_is_not_empty
-- [ ] an_operation_called_outside_its_stage_says_where_to_declare_it
-- [ ] the_stage_to_declare_in_holds_every_outside_call
-- [ ] an_operation_called_within_its_stage_is_in_place
-- [ ] a_library_may_group_operations_in_stages
+- [x] an_operation_called_outside_its_stage_says_where_to_declare_it `drop` (D15 forbids stage-local operation declarations)
+- [x] the_stage_to_declare_in_holds_every_outside_call `drop` (D15 forbids stage-local operation declarations)
+- [x] an_operation_called_within_its_stage_is_in_place `drop` (D15 forbids stage-local operation declarations)
+- [x] a_library_may_group_operations_in_stages `drop` (D15 forbids stage-local operation declarations)
 - [ ] verified_files_name_what_was_checked
 - [ ] every_job_follows_the_jobs_it_depends_on
 
@@ -593,46 +632,46 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 
 ### `built_in_placeholders.rs`: port
 
-- [x] a_dimension_may_take_a_built_in_name
-- [ ] an_old_form_says_what_to_write `drop` (migration diagnostic for an old spelling)
-- [x] an_unknown_built_in_is_an_error
-- [x] optional_groups_and_labels_resolve_for_each_cohort_product
-- [ ] optional_groups_reject_unknown_dimensions_and_invalid_nesting (nesting is an error again; `optional_groups_may_nest` in `tests/path_tests.ml` is reversed when the parser is rebuilt)
-- [x] a_dimensionless_product_omits_an_optional_entities_group
-- [ ] labels_are_gone_and_say_what_to_write_instead `drop` (migration diagnostic for an old spelling)
-- [ ] an_explicit_optional_path_has_an_editor_hint `drop` (the editor contract is dropped; #423)
-- [x] discovery_uses_each_sources_resolved_groups_and_entities
+- [x] a_dimension_may_take_a_built_in_name (coverage: path_tests.ml)
+- [x] an_old_form_says_what_to_write `drop` (migration diagnostic for an old spelling)
+- [x] an_unknown_built_in_is_an_error (coverage: path_tests.ml)
+- [x] optional_groups_and_labels_resolve_for_each_cohort_product (coverage: path_tests.ml)
+- [x] optional_groups_reject_unknown_dimensions_and_invalid_nesting (coverage: path_tests.ml)
+- [x] a_dimensionless_product_omits_an_optional_entities_group (coverage: path_tests.ml)
+- [x] labels_are_gone_and_say_what_to_write_instead `drop` (migration diagnostic for an old spelling)
+- [x] an_explicit_optional_path_has_an_editor_hint `drop` (the editor contract is dropped; #423)
+- [x] discovery_uses_each_sources_resolved_groups_and_entities (coverage: path_tests.ml)
 
 ### `entities_format.rs`: port
 
-- [x] one_format_covers_each_shape_without_changing_identity
-- [x] a_dimensionless_product_drops_an_optional_group_and_output_rules_use_the_format
-- [ ] fresh_discovery_and_saved_inventory_produce_the_same_dag_and_hints `drop` (#418 removes the `.spitout`)
+- [x] one_format_covers_each_shape_without_changing_identity (coverage: entity_tests.ml)
+- [x] a_dimensionless_product_drops_an_optional_group_and_output_rules_use_the_format (coverage: entity_tests.ml)
+- [x] fresh_discovery_and_saved_inventory_produce_the_same_dag_and_hints `drop` (#418 removes the `.spitout`)
 - [ ] imports_keep_library_source_formats_and_use_caller_output_formats (not yet ported)
-- [x] aliases_can_precede_the_format_but_need_one_and_no_product_is_named_entities
-- [x] discovery_decodes_values_and_escaped_aliases_and_accepts_assignment_affixes
-- [ ] bad_declarations_are_located_and_old_forms_say_what_to_write `drop` (migration diagnostic for an old spelling)
-- [x] a_stage_spelling_covers_its_products_and_the_stages_nested_in_it
-- [ ] a_recipe_spelling_spells_the_recipes_own_source_rules `drop` (a recipe uses the pipeline's entity spelling)
-- [x] a_default_that_needs_entities_leaves_a_dimensionless_source_to_its_own_rule
+- [x] aliases_can_precede_the_format_but_need_one_and_no_product_is_named_entities (coverage: entity_tests.ml)
+- [x] discovery_decodes_values_and_escaped_aliases_and_accepts_assignment_affixes (coverage: entity_tests.ml)
+- [x] bad_declarations_are_located_and_old_forms_say_what_to_write `drop` (migration diagnostic for an old spelling)
+- [x] a_stage_spelling_covers_its_products_and_the_stages_nested_in_it (coverage: entity_tests.ml)
+- [x] a_recipe_spelling_spells_the_recipes_own_source_rules `drop` (D15 recipes inherit pipeline spelling; positive inheritance and rejection of an override are tested in `entity_tests.ml`)
+- [x] a_default_that_needs_entities_leaves_a_dimensionless_source_to_its_own_rule (coverage: entity_tests.ml)
 
 ### `extensions.rs`: port
 
-- [x] an_operation_completes_the_default_path_with_its_outputs_extensions
-- [x] ext_completes_the_default_for_operations_that_declare_none
-- [x] a_stage_ext_applies_to_its_steps_and_nested_stages
-- [x] a_products_own_rule_takes_only_its_operations_extension
-- [x] a_source_on_the_default_rule_takes_ext
-- [x] a_source_declares_its_extension_as_an_output_does
-- [x] a_sources_rule_ending_in_another_extension_is_an_error
-- [x] bound_paths_carry_the_extension
-- [x] a_rule_ending_in_another_extension_is_an_error
-- [x] a_dot_earlier_in_the_file_name_is_not_part_of_its_extension
-- [x] a_default_rule_ending_in_another_extension_is_one_error
-- [x] extensions_are_checked_when_parsed
-- [x] a_recipe_cannot_set_ext
-- [x] an_imported_operation_brings_its_extension
-- [ ] check_says_where_each_extension_comes_from deferred to #425
+- [x] an_operation_completes_the_default_path_with_its_outputs_extensions (coverage: path_tests.ml)
+- [x] ext_completes_the_default_for_operations_that_declare_none (coverage: path_tests.ml)
+- [x] a_stage_ext_applies_to_its_steps_and_nested_stages (coverage: path_tests.ml)
+- [x] a_products_own_rule_takes_only_its_operations_extension (coverage: path_tests.ml)
+- [x] a_source_on_the_default_rule_takes_ext (coverage: path_tests.ml)
+- [x] a_source_declares_its_extension_as_an_output_does (coverage: path_tests.ml)
+- [x] a_sources_rule_ending_in_another_extension_is_an_error (coverage: path_tests.ml)
+- [x] bound_paths_carry_the_extension (coverage: path_tests.ml)
+- [x] a_rule_ending_in_another_extension_is_an_error (coverage: path_tests.ml)
+- [x] a_dot_earlier_in_the_file_name_is_not_part_of_its_extension (coverage: path_tests.ml)
+- [x] a_default_rule_ending_in_another_extension_is_one_error (coverage: path_tests.ml)
+- [x] extensions_are_checked_when_parsed (coverage: path_tests.ml)
+- [x] a_recipe_cannot_set_ext (coverage: path_tests.ml)
+- [x] an_imported_operation_brings_its_extension (coverage: path_tests.ml)
+- [ ] check_says_where_each_extension_comes_from `defer` (#425)
 
 ### `path_roundtrip.rs`: port
 
@@ -640,44 +679,44 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 
 ### `paths.rs`: port
 
-- [ ] path_coverage_exposes_default_fallbacks_and_accepts_them deferred to #425
-- [x] an_output_with_no_rule_is_an_error_and_a_source_waits_for_one
-- [x] path_coverage_catches_missing_and_invalid_rules_without_jobs
-- [ ] bound_dag_shows_port_names_and_paths_without_commands (its example waits for the examples in the new syntax)
-- [x] path_rules_that_cannot_separate_artifacts_are_rejected
-- [x] a_default_naming_a_dimension_a_source_lacks_leaves_it_to_the_recipe
+- [ ] path_coverage_exposes_default_fallbacks_and_accepts_them `defer` (#425)
+- [x] an_output_with_no_rule_is_an_error_and_a_source_waits_for_one (coverage: path_tests.ml)
+- [x] path_coverage_catches_missing_and_invalid_rules_without_jobs (coverage: path_tests.ml)
+- [ ] bound_dag_shows_port_names_and_paths_without_commands (inspect DAG paths and port names; the retired text report is not implemented)
+- [x] path_rules_that_cannot_separate_artifacts_are_rejected (coverage: path_tests.ml)
+- [x] a_default_naming_a_dimension_a_source_lacks_leaves_it_to_the_recipe (coverage: path_tests.ml)
 
 ### `placeholder_shapes.rs`: port
 
-- [x] a_rule_without_a_shape_reads_every_name_as_a_date
-- [x] a_date_shape_reads_only_real_dates
-- [ ] a_file_failing_the_shape_is_counted_as_unmatched (gap: the unmatched-file report waits for #418)
-- [ ] the_nearest_file_shows_the_rule_with_its_shape (gap: nearest-file hints come with `missed_sources`)
-- [x] adjacent_placeholders_split_where_a_fixed_shape_ends
-- [x] a_year_then_digits_need_no_separator
-- [x] a_shape_applies_to_part_of_a_name
-- [x] a_dimension_written_twice_keeps_its_shape_in_both_places
-- [x] a_leading_zero_is_kept
-- [x] two_rules_that_both_read_a_file_still_conflict
-- [ ] a_recipe_rule_and_a_discover_rule_take_shapes (the recipe rule is ported; `contexts:` is a gap)
-- [x] a_bad_shape_says_which_shapes_there_are
-- [x] a_built_in_placeholder_takes_no_shape
-- [x] one_dimension_has_one_shape
-- [x] two_open_shapes_need_text_between
-- [x] a_shape_on_an_output_or_a_default_is_an_error
-- [ ] a_record_whose_value_fails_its_rules_shape_is_rejected `drop` (#418 removes the `.spitout` its record came from)
-- [x] two_sources_with_one_dimension_name_collide_whatever_their_shapes
-- [x] the_default_owner_error_names_the_rule_to_write
-- [ ] a_dropped_group_can_leave_two_open_shapes_touching (ported for a source rule; the recipe `default:` form is a gap)
-- [x] a_dropped_group_leaving_a_separator_is_fine
-- [x] a_source_placeholder_of_any_length_beside_another_is_an_error
-- [x] a_fixed_length_shape_beside_an_unshaped_placeholder_splits_where_it_ends
-- [x] an_output_may_put_placeholders_side_by_side
-- [x] a_date_on_a_leap_day_follows_the_century_rule
-- [ ] a_folder_source_takes_a_shape (gap: folder sources)
-- [ ] a_beside_companion_inherits_the_shape (gap: beside sources)
-- [x] a_shape_inside_an_optional_group_applies_where_the_group_is_kept
-- [ ] a_recipes_shared_default_takes_a_shape (gap: recipe `default:`)
+- [x] a_rule_without_a_shape_reads_every_name_as_a_date (coverage: shape_tests.ml)
+- [x] a_date_shape_reads_only_real_dates (coverage: shape_tests.ml)
+- [ ] a_file_failing_the_shape_is_counted_as_unmatched (gap: specified `spit inputs` report is unimplemented; #418)
+- [ ] the_nearest_file_shows_the_rule_with_its_shape (gap: discovery reports `No_files` without a nearest-file hint; #426)
+- [x] adjacent_placeholders_split_where_a_fixed_shape_ends (coverage: shape_tests.ml)
+- [x] a_year_then_digits_need_no_separator (coverage: shape_tests.ml)
+- [x] a_shape_applies_to_part_of_a_name (coverage: shape_tests.ml)
+- [x] a_dimension_written_twice_keeps_its_shape_in_both_places (coverage: shape_tests.ml)
+- [x] a_leading_zero_is_kept (coverage: shape_tests.ml)
+- [x] two_rules_that_both_read_a_file_still_conflict (coverage: shape_tests.ml)
+- [ ] a_recipe_rule_and_a_discover_rule_take_shapes (explicit recipe rule covered; add a shaped `contexts` case before marking the whole entry covered)
+- [x] a_bad_shape_says_which_shapes_there_are (coverage: shape_tests.ml)
+- [x] a_built_in_placeholder_takes_no_shape (coverage: shape_tests.ml)
+- [x] one_dimension_has_one_shape (coverage: shape_tests.ml)
+- [x] two_open_shapes_need_text_between (coverage: shape_tests.ml)
+- [x] a_shape_on_an_output_or_a_default_is_an_error (coverage: shape_tests.ml)
+- [x] a_record_whose_value_fails_its_rules_shape_is_rejected `drop` (#418 removes the `.spitout` its record came from)
+- [x] two_sources_with_one_dimension_name_collide_whatever_their_shapes (coverage: shape_tests.ml)
+- [x] the_default_owner_error_names_the_rule_to_write (coverage: shape_tests.ml)
+- [x] a_dropped_group_can_leave_two_open_shapes_touching (coverage: shape_tests.ml, source and recipe-default variants)
+- [x] a_dropped_group_leaving_a_separator_is_fine (coverage: shape_tests.ml)
+- [x] a_source_placeholder_of_any_length_beside_another_is_an_error (coverage: shape_tests.ml)
+- [x] a_fixed_length_shape_beside_an_unshaped_placeholder_splits_where_it_ends (coverage: shape_tests.ml)
+- [x] an_output_may_put_placeholders_side_by_side (coverage: shape_tests.ml)
+- [x] a_date_on_a_leap_day_follows_the_century_rule (coverage: shape_tests.ml)
+- [x] a_folder_source_takes_a_shape (coverage: shape_tests.ml)
+- [x] a_beside_companion_inherits_the_shape (coverage: shape_tests.ml/a_companion_inherits_the_shape)
+- [x] a_shape_inside_an_optional_group_applies_where_the_group_is_kept (coverage: shape_tests.ml)
+- [x] a_recipes_shared_default_takes_a_shape (coverage: shape_tests.ml)
 
 ### `src/paths/components.rs`: merge
 
@@ -715,27 +754,27 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 
 ### `src/template/shape.rs`: merge
 
-- [x] a_fixed_length_is_the_length_of_every_value
-- [x] the_century_rule_for_leap_days
-- [x] a_date_must_be_a_real_day
-- [x] years_and_digits
+- [x] a_fixed_length_is_the_length_of_every_value (coverage: shape_tests.ml)
+- [x] the_century_rule_for_leap_days (coverage: shape_tests.ml)
+- [x] a_date_must_be_a_real_day (coverage: shape_tests.ml)
+- [x] years_and_digits (coverage: shape_tests.ml)
 
 ## Placement: beside, sidecars, folders, roots (88)
 
-### `beside.rs`: port (as path rules with `{name$dir}` and `{name$stem}`; `beside` is removed, D13 in `ocaml/language-plan.md`)
+### `beside.rs`: port (adapt to path rules with `{DIR(name)}` and `{STEM(name)}`)
 
-- [ ] a_beside_output_takes_its_siblings_path_and_name
+- [x] a_beside_output_takes_its_siblings_path_and_name (coverage: companion_tests.ml/an_output_can_take_its_path_from_another_output)
 - [ ] a_beside_output_follows_its_siblings_own_rule
 - [ ] the_command_may_leave_a_beside_output_out_and_the_plan_keeps_it
 - [ ] a_beside_output_has_no_path_rule_of_its_own
 - [ ] a_beside_output_names_a_sibling_with_an_extension
 - [ ] a_beside_output_cannot_share_a_path_with_another_product
 - [ ] the_path_rule_listing_says_where_a_beside_output_gets_its_path
-- [ ] an_output_cannot_be_written_beside_itself
+- [x] an_output_cannot_be_written_beside_itself (coverage: companion_tests.ml/a_rule_cannot_refer_to_its_own_product)
 
 ### `beside_inputs.rs`: merge (an output beside an input is a path rule over the input, and stays under the output root)
 
-- [ ] an_output_beside_a_source_lies_beside_its_file_and_its_reader_waits_for_it
+- [ ] an_output_beside_a_source_lies_beside_its_file_and_its_reader_waits_for_it (path placement covered by `companion_tests.ml`; add an assertion for its reader dependency before marking the whole entry covered)
 - [ ] an_output_beside_a_source_follows_the_rule_a_recipe_gives_it
 - [ ] an_output_beside_an_input_takes_the_value_the_step_pins
 - [ ] a_plain_suffix_beside_an_input_replaces_its_extension
@@ -753,10 +792,10 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] a_pipeline_runs_without_a_recipe_given_its_data_folder
 - [ ] the_root_line_is_relative_to_the_recipe_or_absolute
 - [ ] a_root_line_does_not_make_written_records_a_scan
-- [ ] a_spitout_records_its_root_relative_to_itself `drop` (#418 removes the `.spitout`)
-- [ ] a_printed_spitout_records_its_root_absolute `drop` (#418 removes the `.spitout`)
-- [ ] an_inventory_binds_the_same_whether_written_piped_or_redirected `drop` (#418 removes the `.spitout`)
-- [ ] a_spitout_names_its_root_once_and_first `drop` (#418 removes the `.spitout`)
+- [x] a_spitout_records_its_root_relative_to_itself `drop` (#418 removes the `.spitout`)
+- [x] a_printed_spitout_records_its_root_absolute `drop` (#418 removes the `.spitout`)
+- [x] an_inventory_binds_the_same_whether_written_piped_or_redirected `drop` (#418 removes the `.spitout`)
+- [x] a_spitout_names_its_root_once_and_first `drop` (#418 removes the `.spitout`)
 - [ ] a_recipe_names_its_root_once
 - [ ] check_warns_when_the_root_is_missing
 - [ ] a_recipe_inside_its_root_is_not_an_unmatched_file
@@ -770,22 +809,22 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 
 ### `folders.rs`: port
 
-- [x] a_folder_source_is_found_and_its_files_are_not_unmatched (found and planned; the unmatched-file part waits for #418)
-- [x] a_folder_is_given_to_a_command_by_its_path
-- [x] the_plan_marks_each_folder
-- [ ] hovers_and_path_rules_show_a_folder `drop` (the editor contract is dropped; #423)
-- [x] a_folder_may_have_an_extension_and_takes_no_default_one (takes no default extension; a folder with an extension is a syntax error in the agreed syntax)
+- [x] a_folder_source_is_found_and_its_files_are_not_unmatched (found and planned; the unmatched-file part waits for #418) (coverage: folder_tests.ml)
+- [x] a_folder_is_given_to_a_command_by_its_path (coverage: folder_tests.ml)
+- [x] the_plan_marks_each_folder (coverage: folder_tests.ml)
+- [x] hovers_and_path_rules_show_a_folder `drop` (the editor contract is dropped; #423)
+- [x] a_folder_may_have_an_extension_and_takes_no_default_one (takes no default extension; a folder with an extension is a syntax error in the agreed syntax) (coverage: folder_tests.ml)
 - [ ] a_path_of_the_wrong_kind_is_named
 - [ ] a_folder_rule_that_matches_nothing_names_the_nearest_folder
-- [x] a_missing_source_folder_is_an_error
+- [x] a_missing_source_folder_is_an_error (coverage: folder_tests.ml)
 - [ ] a_discovered_context_needs_its_folder
-- [x] a_source_may_sit_in_a_source_folder
-- [x] nothing_is_written_in_a_folder_or_read_from_one_a_job_writes
+- [x] a_source_may_sit_in_a_source_folder (coverage: folder_tests.ml)
+- [x] nothing_is_written_in_a_folder_or_read_from_one_a_job_writes (coverage: folder_tests.ml)
 - [ ] a_folder_is_never_beside_another_output_nor_a_sidecar
-- [x] a_seeded_folder_names_its_input_port_in_the_dag
-- [x] a_seed_requires_a_single_folder_input
-- [x] a_directory_view_has_members_and_no_runnable_job
-- [x] directory_view_rejects_wrong_paths_and_unlisted_outputs (members outside the view are rejected)
+- [x] a_seeded_folder_names_its_input_port_in_the_dag (coverage: folder_tests.ml)
+- [x] a_seed_requires_a_single_folder_input (coverage: folder_tests.ml)
+- [x] a_directory_view_has_members_and_no_runnable_job (coverage: folder_tests.ml)
+- [x] directory_view_rejects_wrong_paths_and_unlisted_outputs (members outside the view are rejected) (coverage: folder_tests.ml)
 
 ### `here.rs`: merge
 
@@ -795,9 +834,9 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 
 ### `here_sources.rs`: port
 
-- [ ] a_here_source_is_an_input_under_the_pipeline_folder
-- [ ] a_here_source_survives_a_spitout `drop` (#418 removes the `.spitout`)
-- [ ] a_here_source_is_one_file_in_the_pipeline_folder
+- [x] a_here_source_is_an_input_under_the_pipeline_folder (coverage: cli.py, tools and here-source block)
+- [x] a_here_source_survives_a_spitout `drop` (#418 removes the `.spitout`)
+- [x] a_here_source_is_one_file_in_the_pipeline_folder (coverage: cli.py, missing pipeline-local script)
 - [ ] a_library_outside_the_pipeline_folder_cannot_have_here_sources
 - [ ] nothing_is_written_beside_a_here_source
 - [ ] a_pipeline_not_read_from_a_file_has_no_here_sources
@@ -807,10 +846,10 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] outputs_go_under_the_output_root_and_files_beside_a_source_stay_with_it
 - [ ] without_an_output_root_outputs_are_under_the_dataset_root
 - [ ] commands_run_from_the_output_root_and_reach_the_dataset_from_it
-- [ ] a_written_spitout_records_the_output_root_beside_the_dataset_root `drop` (#418 removes the `.spitout`)
+- [x] a_written_spitout_records_the_output_root_beside_the_dataset_root `drop` (#418 removes the `.spitout`)
 - [ ] a_pipeline_names_its_output_root_or_takes_it_from_the_command_line
 - [ ] an_output_root_is_declared_once
-- [ ] output_is_a_keyword_no_product_may_take `merge` (one reserved-names case)
+- [x] output_is_a_keyword_no_product_may_take `drop` (D15 declaration keywords can be product names; checked with the current binary)
 - [ ] a_scan_leaves_out_an_output_root_inside_the_dataset
 
 ### `prefix_outputs.rs`: port
@@ -822,14 +861,14 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 
 ### `sidecars.rs`: port (as sources whose rules refer to another source; `tests/companion_tests.ml` covers discovery, inherited dimensions and a missing file)
 
-- [ ] companions_inherit_dimensions_and_follow_the_anchor_path
+- [x] companions_inherit_dimensions_and_follow_the_anchor_path (coverage: companion_tests.ml/each_sidecar_takes_its_path_from_the_source_it_sits_beside)
 - [ ] a_quoted_companion_suffix_is_appended_to_the_main_stem
 - [ ] source_beside_requires_a_prior_file_anchor_and_its_own_suffix
 - [ ] a_recipe_gives_the_anchor_path
 - [ ] a_recipe_default_places_each_companion_at_the_anchor_name
 - [ ] a_recipe_cannot_override_a_companion_path
-- [ ] a_spitout_cannot_override_a_companion_path `drop` (#418 removes the `.spitout`)
-- [ ] discovery_names_a_group_missing_a_file
+- [x] a_spitout_cannot_override_a_companion_path `drop` (#418 removes the `.spitout`)
+- [x] discovery_names_a_group_missing_a_file (coverage: companion_tests.ml/a_missing_sidecar_names_its_path)
 - [ ] discovery_names_incomplete_groups_in_value_order
 - [ ] records_name_a_group_missing_a_file
 - [ ] records_count_what_an_earlier_run_removed
@@ -848,13 +887,13 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 ### `conditional_exclusions.rs`: merge
 
 - [ ] a_conditional_exclude_rule_names_its_groups_and_the_condition_that_removes_them
-- [ ] a_drop_rule_is_an_error_that_names_the_exclude_rule_to_write `drop` (migration diagnostic for an old spelling)
-- [ ] a_drop_rule_in_a_stage_names_the_exclude_rule_to_write `drop` (migration diagnostic for an old spelling)
-- [ ] a_retired_rule_form_gives_the_ordinary_error `drop` (migration diagnostic for an old spelling)
+- [x] a_drop_rule_is_an_error_that_names_the_exclude_rule_to_write `drop` (migration diagnostic for an old spelling)
+- [x] a_drop_rule_in_a_stage_names_the_exclude_rule_to_write `drop` (migration diagnostic for an old spelling)
+- [x] a_retired_rule_form_gives_the_ordinary_error `drop` (migration diagnostic for an old spelling)
 - [ ] a_group_with_none_of_the_target_counts_zero
 - [ ] a_value_condition_is_recorded_as_a_conditional_exclusion
 - [ ] rules_are_judged_together_so_their_order_does_not_matter
-- [ ] a_group_two_rules_remove_is_recorded_once
+- [x] a_group_two_rules_remove_is_recorded_once (coverage: input_rule_tests.ml)
 - [ ] removing_every_group_is_an_error
 - [ ] require_is_checked_after_conditional_exclusions_and_never_over_nothing
 - [ ] a_value_clause_on_a_grouping_dimension_explains_the_rule
@@ -919,8 +958,8 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 ### `inline_inputs.rs`: port
 
 - [ ] one_file_checks_scans_and_resolves_from_another_working_folder
-- [ ] recipes_inherit_the_pipeline_root_and_add_selection_rules
-- [ ] duplicate_roots_and_source_paths_are_errors_even_when_equal
+- [x] recipes_inherit_the_pipeline_root_and_add_selection_rules (coverage: cli.py, recipe loading; input_rule_tests.ml, recipe selections)
+- [x] duplicate_roots_and_source_paths_are_errors_even_when_equal (coverage: cli.py, recipe loading)
 - [ ] every_selection_form_is_recipe_only_including_literal_exclusions
 - [ ] roots_are_top_level_once_and_require_a_directory
 - [ ] imported_definitions_do_not_import_a_dataset_root
@@ -932,7 +971,7 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 
 - [ ] input_block_checks_its_structure_and_duplicate_paths
 - [ ] matching_paths_do_not_make_optional_scene_products_mandatory
-- [ ] removed_recipe_forms_are_rejected `drop` (migration diagnostic for an old spelling)
+- [x] removed_recipe_forms_are_rejected `drop` (migration diagnostic for an old spelling)
 - [ ] a_literal_directory_can_establish_a_global_context
 - [ ] paired_reads_require_the_missing_mate
 - [ ] empty_directory_observes_a_group_and_only_require_makes_it_mandatory
@@ -941,36 +980,36 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 
 ### `inputs.rs`: port
 
-- [ ] the_stage_finds_contexts_and_sources_without_touching_the_pipeline `drop` (tests a Rust library boundary, not behaviour)
-- [ ] jobs_resolve_from_the_logical_pipeline_and_the_stages_inventory `drop` (tests a Rust library boundary, not behaviour)
-- [ ] drop_rules_are_applied_by_the_stage_before_jobs_exist `drop` (tests a Rust library boundary, not behaviour)
-- [ ] require_gaps_are_the_stages_to_report_and_do_not_reach_the_resolver `drop` (tests a Rust library boundary, not behaviour)
+- [x] the_stage_finds_contexts_and_sources_without_touching_the_pipeline `drop` (tests a Rust library boundary, not behaviour)
+- [x] jobs_resolve_from_the_logical_pipeline_and_the_stages_inventory `drop` (tests a Rust library boundary, not behaviour)
+- [x] drop_rules_are_applied_by_the_stage_before_jobs_exist `drop` (tests a Rust library boundary, not behaviour)
+- [x] require_gaps_are_the_stages_to_report_and_do_not_reach_the_resolver `drop` (tests a Rust library boundary, not behaviour)
 - [ ] a_recipe_can_settle_records_that_were_already_written
 - [ ] dropping_written_records_records_the_removed_group
 - [ ] records_written_in_a_recipe_are_its_inputs_and_are_not_scanned
 - [ ] missing_source_coverage_names_the_path_rule_and_unmatched_file
 - [ ] a_recipe_path_for_an_unknown_source_is_rejected_by_the_stage
 - [ ] an_empty_inventory_is_still_a_valid_stage_result
-- [ ] a_named_recipe_runs_in_memory_and_binds_output_paths `drop` (tests a Rust library boundary, not behaviour)
+- [x] a_named_recipe_runs_in_memory_and_binds_output_paths `drop` (tests a Rust library boundary, not behaviour)
 - [ ] explicit_spitin_uses_its_own_directory_and_require_reports_gaps
 - [ ] the_stage_writes_each_sources_path_into_its_record
-- [ ] a_spitout_writes_values_in_the_declared_dimension_order `drop` (#418 removes the `.spitout`)
-- [ ] a_spitout_lists_sources_and_unnamed_contexts `drop` (#418 removes the `.spitout`)
-- [ ] a_spitout_alone_drives_jobs_without_its_recipe `drop` (#418 removes the `.spitout`)
+- [x] a_spitout_writes_values_in_the_declared_dimension_order `drop` (#418 removes the `.spitout`)
+- [x] a_spitout_lists_sources_and_unnamed_contexts `drop` (#418 removes the `.spitout`)
+- [x] a_spitout_alone_drives_jobs_without_its_recipe `drop` (#418 removes the `.spitout`)
 - [ ] a_record_cannot_redirect_one_source_away_from_its_path_rule
-- [ ] a_spitout_source_path_rule_cannot_override_the_pipeline `drop` (#418 removes the `.spitout`)
+- [x] a_spitout_source_path_rule_cannot_override_the_pipeline `drop` (#418 removes the `.spitout`)
 - [ ] contexts_follow_the_discover_rule_and_list_in_the_order_written
 - [ ] a_recipe_that_does_not_fit_its_pipeline_says_why
 - [ ] a_recipe_path_is_the_default_for_sources_with_no_rule
 - [ ] a_recipe_path_cannot_name_a_stage
 - [ ] check_lists_a_recipe_default_as_the_recipes
 - [ ] check_finds_a_bad_recipe_source_path_at_its_line
-- [ ] one_recipe_default_covers_sources_of_different_extensions
+- [x] one_recipe_default_covers_sources_of_different_extensions (coverage: input_rule_tests.ml/a_recipe_default_covers_sources_with_no_rule_of_their_own)
 
 ### `messy_sources.rs`: port
 
 - [ ] a_cohort_split_reads_each_identity_and_keeps_its_folder
-- [ ] a_spitout_of_read_paths_plans_without_the_recipe `drop` (#418 removes the `.spitout`)
+- [x] a_spitout_of_read_paths_plans_without_the_recipe `drop` (#418 removes the `.spitout`)
 - [ ] two_folders_of_one_identity_stop_until_one_is_excluded_by_path
 - [ ] every_identity_read_twice_is_named_in_one_run
 - [ ] an_exclusion_by_path_that_matches_nothing_fails
@@ -978,7 +1017,7 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] a_record_of_a_source_that_reads_names_its_file
 - [ ] rules_that_write_take_no_star_fixed_value_or_second_rule
 - [ ] a_rule_reads_or_fixes_each_dimension_once_and_only_its_own
-- [ ] an_editor_is_shown_each_rule_of_a_source `drop` (the editor contract is dropped; #423)
+- [x] an_editor_is_shown_each_rule_of_a_source `drop` (the editor contract is dropped; #423)
 
 ### `missed_sources.rs`: port
 
@@ -1021,7 +1060,7 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] a_group_exclusion_still_shows_the_spelling_it_missed
 - [ ] a_partial_exclusion_lists_the_spelling_it_left_with_its_remaining_sources
 - [ ] values_that_differ_only_outside_ascii_get_no_case_note
-- [ ] a_spitout_given_directly_gets_no_case_note `drop` (#418 removes the `.spitout`)
+- [x] a_spitout_given_directly_gets_no_case_note `drop` (#418 removes the `.spitout`)
 - [ ] values_equal_as_numbers_are_listed_together
 
 ## Checks, reviews, scalars and calculations (50)
@@ -1030,7 +1069,7 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 
 - [ ] a_calculation_emits_prefix_arrays_and_no_executable
 - [ ] a_calculation_checks_its_formula_and_operation
-- [ ] exponentiation_groups_right_and_binds_tighter_than_unary_minus
+- [x] exponentiation_groups_right_and_binds_tighter_than_unary_minus `drop` (D15 arithmetic has no exponentiation operator; do not restore the retired expression grammar)
 
 ### `checks.rs`: port
 
@@ -1040,7 +1079,7 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] a_reader_runs_a_check_its_producer_skipped
 - [ ] checks_and_their_uses_are_checked_where_they_are_written
 - [ ] a_many_port_takes_its_minimum_and_its_checks_in_either_order
-- [ ] no_product_may_be_named_check `merge` (one reserved-names case)
+- [x] no_product_may_be_named_check `drop` (D15 declaration keywords can be product names; checked with the current binary)
 - [ ] imports_bring_the_checks_their_definitions_attach
 
 ### `default_checks.rs`: merge
@@ -1054,7 +1093,7 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] a_producer_default_covers_the_check_a_reader_would_repeat
 - [ ] defaults_are_checked_like_other_uses
 - [ ] opting_out_belongs_on_an_output
-- [ ] no_product_may_be_named_check `merge` (one reserved-names case)
+- [x] no_product_may_be_named_check `drop` (D15 declaration keywords can be product names; checked with the current binary)
 
 ### `extension_checks.rs`: merge
 
@@ -1063,28 +1102,28 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] a_stage_adds_to_the_file_and_an_output_opts_out
 - [ ] one_list_for_an_extension_in_a_scope_and_only_declared_checks
 - [ ] a_naming_suffix_with_dots_leaves_the_extension_to_select_the_check
-- [ ] the_quoted_form_names_the_form_that_replaces_it `drop` (migration diagnostic for an old spelling)
+- [x] the_quoted_form_names_the_form_that_replaces_it `drop` (migration diagnostic for an old spelling)
 
 ### `review_snapshot.rs`: merge
 
-- [x] each_potential_review_target_is_present_regardless_of_its_verdict
-- [x] a_named_missing_file_is_distinct_from_a_review_with_no_file
-- [x] a_review_on_an_input_port_names_it_and_a_source_gives_its_path
-- [ ] a_dag_made_from_a_spitout_records_the_same_reviews `drop` (#418 removes the `.spitout`)
+- [x] each_potential_review_target_is_present_regardless_of_its_verdict (coverage: review_tests.ml)
+- [x] a_named_missing_file_is_distinct_from_a_review_with_no_file (coverage: review_tests.ml)
+- [x] a_review_on_an_input_port_names_it_and_a_source_gives_its_path (coverage: review_tests.ml)
+- [x] a_dag_made_from_a_spitout_records_the_same_reviews `drop` (#418 removes the `.spitout`)
 
 ### `reviews.rs`: port
 
 - [ ] a_review_takes_no_command_and_no_parameters
-- [x] reviews_are_declared_in_a_block_and_attached_where_checks_are
-- [x] an_unknown_review_is_an_error_wherever_it_is_attached
+- [x] reviews_are_declared_in_a_block_and_attached_where_checks_are (coverage: review_tests.ml)
+- [x] an_unknown_review_is_an_error_wherever_it_is_attached (coverage: review_tests.ml)
 - [ ] misplaced_reviews_are_errors
-- [x] a_review_plans_every_job_whatever_its_verdicts
-- [ ] the_spitout_records_only_where_each_review_file_is `drop` (#418 removes the `.spitout`)
-- [x] potential_dag_carries_review_scope_and_ignores_the_sheet_contents
-- [ ] an_inventory_round_trip_preserves_the_review_file_reference `drop` (#418 removes the `.spitout`)
-- [x] a_recipe_names_only_reviews_the_pipeline_declares
-- [ ] exclude_from_is_not_a_recipe_rule_and_says_what_to_write `drop` (migration diagnostic for an old spelling)
-- [x] a_review_is_declared_in_a_pipeline_and_named_in_a_recipe
+- [x] a_review_plans_every_job_whatever_its_verdicts (coverage: review_tests.ml)
+- [x] the_spitout_records_only_where_each_review_file_is `drop` (#418 removes the `.spitout`)
+- [x] potential_dag_carries_review_scope_and_ignores_the_sheet_contents (coverage: review_tests.ml)
+- [x] an_inventory_round_trip_preserves_the_review_file_reference `drop` (#418 removes the `.spitout`)
+- [x] a_recipe_names_only_reviews_the_pipeline_declares (coverage: review_tests.ml)
+- [x] exclude_from_is_not_a_recipe_rule_and_says_what_to_write `drop` (migration diagnostic for an old spelling)
+- [x] a_review_is_declared_in_a_pipeline_and_named_in_a_recipe (coverage: review_tests.ml)
 - [ ] an_import_brings_the_reviews_its_operations_and_sources_attach
 
 ### `scalars.rs`: port
@@ -1139,7 +1178,7 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] a_spitenv_is_checked_alone_and_through_its_recipe
 - [ ] without_a_spitenv_jobs_depend_on_no_tool
 - [ ] an_anchored_operation_marks_its_jobs_and_a_wrong_name_is_an_error
-- [ ] uses_and_anchored_may_come_before_the_operation_they_name
+- [x] uses_and_anchored_may_come_before_the_operation_they_name `drop` (D15 uses and anchored settings are operation children or defaults, not separate named statements)
 - [ ] a_removal_means_the_same_wherever_it_is_in_a_list
 - [ ] each_compile_error_of_tool_uses_and_anchored_names_its_place
 - [ ] an_imported_operation_keeps_its_tools_and_mark_and_the_importer_cannot_change_them
@@ -1171,9 +1210,9 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 ### `cli.rs`: port
 
 - [ ] help_lists_each_step_and_each_command_explains_itself
-- [ ] keywords_prints_the_keyword_table_as_json_and_help_leaves_it_out `drop` (the editor contract is dropped; #423)
-- [ ] check_compiles_the_pipeline_without_its_inputs
-- [ ] dag_resolves_a_pipeline_over_a_spitout `drop` (#418 removes the `.spitout`)
+- [x] keywords_prints_the_keyword_table_as_json_and_help_leaves_it_out `drop` (the editor contract is dropped; #423)
+- [x] check_compiles_the_pipeline_without_its_inputs (coverage: resolution_tests.ml and compiler.py check calls)
+- [x] dag_resolves_a_pipeline_over_a_spitout `drop` (#418 removes the `.spitout`)
 - [ ] plain_dag_prints_counts_and_commands_are_explicit
 - [ ] dag_counts_the_jobs_of_each_step_and_keeps_empty_steps
 - [ ] partial_dag_plans_the_complete_stores_and_records_the_rest
@@ -1185,8 +1224,8 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] path_rules_report_fallbacks_and_check_accepts_them
 - [ ] each_option_applies_to_its_commands
 - [ ] check_json_reads_the_pipeline_file_and_dag_json_emits_the_spitdag `port` (only the DAG half; `check --json` is dropped)
-- [ ] dag_json_names_every_output_port
-- [ ] dag_json_stage_is_an_array_of_names
+- [x] dag_json_names_every_output_port (coverage: path_tests.ml/an_operation_completes_the_default_path_with_its_outputs_extensions)
+- [ ] dag_json_stage_is_an_array_of_names (requires an explicit serialized stage-array assertion)
 - [ ] path_rules_reject_an_output_with_no_rule
 - [ ] recipe_path_rules_show_combined_coverage_and_origin
 - [ ] a_recorded_source_with_no_path_rule_is_not_looked_for_under_out
@@ -1199,9 +1238,9 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 
 ### `examples.rs`: port
 
-- [ ] worked_patterns_resolve_to_the_documented_jobs
-- [ ] examples_have_no_diagnostics
-- [ ] a_recipe_and_the_spitout_beside_it_settle_the_same_jobs `drop` (#418 removes the `.spitout`)
+- [x] worked_patterns_resolve_to_the_documented_jobs (coverage: examples/checks/check.py, retained reference graph expectations)
+- [x] examples_have_no_diagnostics (coverage: examples/checks/check.py, all six retained pipelines)
+- [x] a_recipe_and_the_spitout_beside_it_settle_the_same_jobs `drop` (#418 removes the `.spitout`)
 
 ### `feature_interactions.rs`: port
 
@@ -1214,13 +1253,13 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] a_complete_dataset_prints_as_before
 - [ ] command_lines_print_as_before
 - [ ] a_dataset_with_gaps_prints_as_before
-- [ ] recipes_diagnosed_in_memory_match_their_text `drop` (tests a Rust library boundary, not behaviour)
-- [ ] recipe_source_paths_and_reviews_diagnose_in_memory_as_in_text `drop` (tests a Rust library boundary, not behaviour)
+- [x] recipes_diagnosed_in_memory_match_their_text `drop` (tests a Rust library boundary, not behaviour)
+- [x] recipe_source_paths_and_reviews_diagnose_in_memory_as_in_text `drop` (tests a Rust library boundary, not behaviour)
 
-### `src/blob.rs`: port (the runner reads `pipeline_files` blob ids; the OCaml writer emits none yet)
+### `src/blob.rs`: port (covered by `Output_tests.blob_ids` and the provenance file table)
 
-- [x] ids_match_what_git_hash_object_prints
-- [x] hashing_in_place_matches_hashing_one_padded_buffer
+- [x] ids_match_what_git_hash_object_prints (coverage: output_tests.ml)
+- [x] hashing_in_place_matches_hashing_one_padded_buffer (coverage: output_tests.ml)
 
 ### `src/json.rs`: port
 
@@ -1230,32 +1269,32 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 
 ### `src/model/artifacts.rs`: drop (Rust table internals)
 
-- [ ] adding_an_artifact_twice_gives_its_id_and_keeps_one_row
-- [ ] a_product_is_numbered_once_and_keeps_the_first_type_it_is_given
-- [ ] find_gives_what_add_added_and_nothing_else
-- [ ] ids_count_up_from_zero_in_the_order_artifacts_are_added
+- [x] adding_an_artifact_twice_gives_its_id_and_keeps_one_row
+- [x] a_product_is_numbered_once_and_keeps_the_first_type_it_is_given
+- [x] find_gives_what_add_added_and_nothing_else
+- [x] ids_count_up_from_zero_in_the_order_artifacts_are_added
 
 ### `src/render/topology.rs`: drop (the `dag --tree` renderer is dropped)
 
-- [ ] dependencies_precede_readers_even_when_declared_later
-- [ ] stage_overview_keeps_named_dependencies
-- [ ] repeated_joins_with_a_shared_product_stay_narrow
-- [ ] shared_products_have_one_connected_rail
-- [ ] three_inputs_have_three_separate_arrows
-- [ ] two_inputs_join_into_a_vertical_chain
-- [ ] branches_and_joins_show_named_products
-- [ ] repeated_inputs_and_stages
-- [ ] isolated_products_and_inputless_steps
-- [ ] long_chains_stay_narrow
+- [x] dependencies_precede_readers_even_when_declared_later
+- [x] stage_overview_keeps_named_dependencies
+- [x] repeated_joins_with_a_shared_product_stay_narrow
+- [x] shared_products_have_one_connected_rail
+- [x] three_inputs_have_three_separate_arrows
+- [x] two_inputs_join_into_a_vertical_chain
+- [x] branches_and_joins_show_named_products
+- [x] repeated_inputs_and_stages
+- [x] isolated_products_and_inputless_steps
+- [x] long_chains_stay_narrow
 
 ### `src/render/topology_connected.rs`: drop (the `dag --tree` renderer is dropped)
 
-- [ ] crossing_preserves_an_unrelated_product_line
+- [x] crossing_preserves_an_unrelated_product_line
 
 ### `src/render/topology_wide.rs`: drop (the `dag --tree` renderer is dropped)
 
-- [ ] folding_keeps_each_product_on_a_separate_continuous_line
-- [ ] reversed_bands_keep_labels_readable_and_reverse_horizontal_arrows
+- [x] folding_keeps_each_product_on_a_separate_continuous_line
+- [x] reversed_bands_keep_labels_readable_and_reverse_horizontal_arrows
 
 ### `src/spitdag/mod.rs`: port
 
@@ -1270,10 +1309,10 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 
 ### `topology_cli.rs`: drop (the `dag --tree` renderer is dropped)
 
-- [ ] topology_needs_no_inventory
-- [ ] reusable_and_nested_operations_have_one_component_diagram
-- [ ] mrtrix_examples_render_narrow_stage_panels
-- [ ] combined_tractography_connects_shared_outputs_once
+- [x] topology_needs_no_inventory
+- [x] reusable_and_nested_operations_have_one_component_diagram
+- [x] mrtrix_examples_render_narrow_stage_panels
+- [x] combined_tractography_connects_shared_outputs_once
 
 ## Properties and scale (38)
 
@@ -1296,7 +1335,7 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 - [ ] duplicate_input_ports_are_named
 - [ ] a_byte_order_mark_is_ignored `merge` (one byte-order-mark case per entry point)
 - [ ] an_import_must_be_a_regular_file
-- [ ] json_mode_always_prints_json `drop` (the editor contract is dropped; #423)
+- [x] json_mode_always_prints_json `drop` (the editor contract is dropped; #423)
 - [ ] command_line_mistakes_are_named
 - [ ] a_byte_order_mark_is_ignored_by_every_entry_point `merge` (one byte-order-mark case per entry point)
 - [ ] deeply_nested_type_arguments_are_an_error_not_a_crash
@@ -1342,37 +1381,37 @@ Shared fixtures that are already language-neutral carry over unchanged: `tests/f
 
 ### `builtin_words.rs`: drop (keyword documentation for the editor)
 
-- [ ] words_are_found_by_where_they_are_written
-- [ ] columns_count_utf16_units_and_skip_a_byte_order_mark `drop` (the editor contract is dropped; #423)
-- [ ] every_word_is_documented_once_and_links_to_a_section
-- [ ] check_writes_each_words_documentation_once
-- [ ] a_recipe_and_a_spitout_have_words_too `drop` (#418 removes the `.spitout`)
+- [x] words_are_found_by_where_they_are_written
+- [x] columns_count_utf16_units_and_skip_a_byte_order_mark `drop` (the editor contract is dropped; #423)
+- [x] every_word_is_documented_once_and_links_to_a_section
+- [x] check_writes_each_words_documentation_once
+- [x] a_recipe_and_a_spitout_have_words_too `drop` (#418 removes the `.spitout`)
 
-### `docs_examples.rs`: defer
+### `docs_examples.rs`: port (guide blocks were checked manually in `3d6ee865`; an automated checker is still needed)
 
 - [ ] every_spit_block_in_the_user_pages_checks_or_says_why_it_does_not
 
 ### `hovers.rs`: drop (the editor contract is dropped)
 
-- [ ] recipe_inputs_hover_with_source_and_path_dimensions `drop` (the editor contract is dropped; #423)
-- [ ] calls_specialise_generics_and_products_across_a_chain
-- [ ] bindings_are_local_and_multi_outputs_have_their_own_types
-- [ ] aggregate_hovers_show_inference_and_output_dimensions `drop` (the editor contract is dropped; #423)
-- [ ] product_paths_report_explicit_nearest_stage_and_pipeline_rules_or_their_absence
-- [ ] imported_symbols_and_command_references_have_precise_hovers `drop` (the editor contract is dropped; #423)
-- [ ] broken_steps_do_not_claim_inferred_types_or_hide_independent_symbols
-- [ ] hover_ranges_use_utf16_and_exclude_comments_and_literal_text `drop` (the editor contract is dropped; #423)
-- [ ] cli_editor_analysis_is_opt_in_and_preserves_error_diagnostics `drop` (the editor contract is dropped; #423)
-- [ ] hovers_keep_resolved_path_hints_and_extensions `drop` (the editor contract is dropped; #423)
-- [ ] path_hints_keep_literal_braces_and_brackets_doubled
-- [ ] beside_outputs_keep_their_path_and_signature_in_hovers `drop` (the editor contract is dropped; #423)
-- [ ] a_source_shows_its_extension_and_no_stage_default
-- [ ] composite_hovers_show_typed_ports_and_one_body_in_the_right_context `drop` (the editor contract is dropped; #423)
-- [ ] primitive_calls_prioritise_bindings_and_keep_execution_information
-- [ ] product_hovers_keep_inference_failures_and_bound_large_reader_lists `drop` (the editor contract is dropped; #423)
-- [ ] call_hovers_explain_the_selectors_that_change_matching `drop` (the editor contract is dropped; #423)
-- [ ] a_broken_composite_retains_its_contract_without_claiming_inferred_results
-- [ ] steps_beneath_a_stage_header_being_written_keep_their_hovers `drop` (the editor contract is dropped; #423)
+- [x] recipe_inputs_hover_with_source_and_path_dimensions `drop` (the editor contract is dropped; #423)
+- [x] calls_specialise_generics_and_products_across_a_chain
+- [x] bindings_are_local_and_multi_outputs_have_their_own_types
+- [x] aggregate_hovers_show_inference_and_output_dimensions `drop` (the editor contract is dropped; #423)
+- [x] product_paths_report_explicit_nearest_stage_and_pipeline_rules_or_their_absence
+- [x] imported_symbols_and_command_references_have_precise_hovers `drop` (the editor contract is dropped; #423)
+- [x] broken_steps_do_not_claim_inferred_types_or_hide_independent_symbols
+- [x] hover_ranges_use_utf16_and_exclude_comments_and_literal_text `drop` (the editor contract is dropped; #423)
+- [x] cli_editor_analysis_is_opt_in_and_preserves_error_diagnostics `drop` (the editor contract is dropped; #423)
+- [x] hovers_keep_resolved_path_hints_and_extensions `drop` (the editor contract is dropped; #423)
+- [x] path_hints_keep_literal_braces_and_brackets_doubled
+- [x] beside_outputs_keep_their_path_and_signature_in_hovers `drop` (the editor contract is dropped; #423)
+- [x] a_source_shows_its_extension_and_no_stage_default
+- [x] composite_hovers_show_typed_ports_and_one_body_in_the_right_context `drop` (the editor contract is dropped; #423)
+- [x] primitive_calls_prioritise_bindings_and_keep_execution_information
+- [x] product_hovers_keep_inference_failures_and_bound_large_reader_lists `drop` (the editor contract is dropped; #423)
+- [x] call_hovers_explain_the_selectors_that_change_matching `drop` (the editor contract is dropped; #423)
+- [x] a_broken_composite_retains_its_contract_without_claiming_inferred_results
+- [x] steps_beneath_a_stage_header_being_written_keep_their_hovers `drop` (the editor contract is dropped; #423)
 
 ### `source_comments.rs`: port (as an OCaml check that sources are comment-free)
 
