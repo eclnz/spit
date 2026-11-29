@@ -88,7 +88,7 @@ The fifth-round report, `rounds/5/README.md` in `rounds.zip`, covers 16 trials a
 
 ## Results: round 6
 
-The sixth-round report, `rounds/6/README.md` in `rounds.zip`, covers three end-to-end runs of s7-air, one per variant. Every run finished, with outputs that match the data. It keeps each participant's notes, report, files, outputs and logged calls, and lists 38 findings. The most serious is that a review with evidence lets `spit dag` plan a job whose input is missing, with no command and no error.
+The sixth-round report, `rounds/6/README.md` in `rounds.zip`, covers three end-to-end runs of s7-air, one per variant. Every run finished, with outputs that match the data. It keeps each participant's notes, report, files, outputs and logged calls, and lists 38 findings, filed as eclnz/spit#440 to #446. The most serious is that a review with evidence lets `spit dag` plan a job whose input is missing, with no command and no error.
 
 ## Run it again
 
