@@ -193,7 +193,7 @@ class RunOrderTests(unittest.TestCase):
                 )
             )
             out = io.StringIO()
-            with contextlib.redirect_stdout(out):
+            with contextlib.redirect_stderr(out):
                 _, results = run(dag, state_at(root), cores=1)
             self.assertFalse(any(error(result) for result in results))
             starts = [line.split()[0] for line in out.getvalue().splitlines() if " start " in line]
@@ -214,7 +214,7 @@ class RunOrderTests(unittest.TestCase):
 
             def events(cores):
                 out = io.StringIO()
-                with contextlib.redirect_stdout(out):
+                with contextlib.redirect_stderr(out):
                     _, results = run(read(data), state_at(root), cores=cores, force=True)
                 self.assertFalse(any(error(result) for result in results))
                 return [

@@ -264,7 +264,7 @@ class IncrementalTests(unittest.TestCase):
         for name, text in (("9", "a\nb\n"), ("10", "b\na\n"), ("11", "b\nb\na\n")):
             (self.root / f"input/{name}.txt").write_text(text)
         self.compile()
-        self.assertIn("0 failed", spit_bash(self.root, "run").stderr)
+        self.assertIn("0 failed", spit_bash(self.root, "run").stdout)
         self.edit("dims: [sub]", "dims: [id]")
         self.edit("input/{sub}", "input/{id}")
         self.edit("vary: [sub]", "vary: [id]")

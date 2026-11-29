@@ -229,18 +229,22 @@ def printer(dag: Dag, quiet: bool = False) -> Callable[[Event], None]:
     def say(job: Job, word: Word, rest: str = "") -> None:
         if quiet and word in QUIET_WORDS:
             return
-        print(f"  [{job.id:>{width}}] {word.value:7} {name(job, work[job.id])}{rest}", flush=True)
+        print(f"  [{job.id:>{width}}] {word.value:7} {name(job, work[job.id])}{rest}", file=sys.stderr, flush=True)
 
     def on_event(event: Event) -> None:
         match event:
             case events.RunsAlone(job, over):
-                print(f"[{job.id}] needs {over}; it will run alone, once no other job is running", flush=True)
+                print(
+                    f"[{job.id}] needs {over}; it will run alone, once no other job is running",
+                    file=sys.stderr,
+                    flush=True,
+                )
             case events.Running(0, 0, _, places):
                 if not quiet:
-                    print(_moving_line(places), flush=True)
+                    print(_moving_line(places), file=sys.stderr, flush=True)
             case events.Running():
                 if not quiet:
-                    print(_running_line(event), flush=True)
+                    print(_running_line(event), file=sys.stderr, flush=True)
             case events.Queued(job, task):
                 say(job, Word.QUEUED, f": Slurm task {task}")
             case events.Retrying(job, attempt, why, resources):

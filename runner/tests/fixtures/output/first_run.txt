@@ -57,6 +57,8 @@ Job 2: op2
 $ spit-bash run jobs.spitdag --cores 1
 exit 0
 --- stdout
+2 done, 0 checked, 0 failed, 0 current, 0 blocked
+--- stderr
 1 job can start, 1 job will wait for it
 
 Running 2 jobs
@@ -64,12 +66,12 @@ Running 2 jobs
   [1] done    op1 in <time>; 1 left
   [2] start   op2
   [2] done    op2 in <time>; 0 left
---- stderr
-2 done, 0 checked, 0 failed, 0 current, 0 blocked
 
 $ spit-bash run jobs.spitdag --cores 1 --verbose
 exit 0
 --- stdout
+2 done, 0 checked, 0 failed, 0 current, 0 blocked
+--- stderr
 1 job can start, 1 job will wait for it
 [1] ready   op1: output missing
 [2] waits   op2: waits for 1
@@ -79,5 +81,3 @@ Running 2 jobs
   [1] done    op1 in <time>; 1 left
   [2] start   op2
   [2] done    op2 in <time>; 0 left
---- stderr
-2 done, 0 checked, 0 failed, 0 current, 0 blocked

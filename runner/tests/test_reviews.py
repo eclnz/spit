@@ -112,9 +112,9 @@ class ReviewTests(unittest.TestCase):
         return str(path)
 
     def run_saved(self, dag, *flags):
-        code, _, err = call("run", dag, "--cores", "2", *flags)
+        code, out, err = call("run", dag, "--cores", "2", *flags)
         self.assertEqual(code, 0, err)
-        return err
+        return err + out
 
     def test_a_recipe_named_through_a_symlink_reports_one_spelling_of_the_root(self):
         link = self.root.parent / f"{self.root.name}-link"
@@ -674,7 +674,7 @@ product other: copy_raw(raw)
         self.assertEqual(code, 0, err)
         self.assertNotIn("note: ", err)
         self.assertNotIn("] start", out + err)
-        self.assertIn(" done, ", err)
+        self.assertIn(" done, ", out)
 
     def test_log_counts_the_jobs_a_review_holds(self):
         dag = self.saved()

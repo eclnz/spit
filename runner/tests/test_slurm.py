@@ -121,7 +121,7 @@ class SlurmTests(SlurmCase):
         done = self.spit_bash("run", str(dag))
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual((self.root / "final.txt").read_text(), "HI!")
-        self.assertIn("queued", done.stdout)
+        self.assertIn("queued", done.stderr)
         sent = self.submissions()
         self.assertEqual(len(sent), 2)
         for option in (
@@ -221,7 +221,7 @@ class SlurmTests(SlurmCase):
         self.profile(FAST + 'retries = 1\nmemory = "1G"\n')
         done = self.spit_bash("run", str(self.dag(sample(self.root))), env={"FAKE_SLURM_OOM_UNDER": "1500"})
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("out of memory", done.stdout)
+        self.assertIn("out of memory", done.stderr)
         self.assertEqual(self.option("mem")[:2], ["--mem=1024M", "--mem=2048M"])
         self.assertTrue(list((self.root / ".spit-bash" / "runs").glob("*/jobs/work/upper.txt.attempt-2.log")))
 
@@ -233,8 +233,7 @@ class SlurmTests(SlurmCase):
         )
         self.assertEqual(done.returncode, 1)
         self.assertTrue((self.fake / "sacct.log").exists())
-        for stream in (done.stdout, done.stderr):
-            self.assertIn("Slurm ended its task as OUT_OF_MEMORY: command killed by signal 9", stream)
+        self.assertEqual(done.stderr.count("Slurm ended its task as OUT_OF_MEMORY: command killed by signal 9"), 2)
 
     def test_the_attempt_and_resources_that_succeeded_are_recorded_and_start_the_next_run(self):
         self.profile(FAST + 'retries = 1\nmemory = "1G"\n')
@@ -427,7 +426,7 @@ class SlurmTests(SlurmCase):
         dag = self.dag(data)
         held = self.spit_bash("run", str(dag))
         self.assertEqual(held.returncode, 0, held.stderr)
-        self.assertIn("held for review", held.stderr)
+        self.assertIn("held for review", held.stdout)
         self.assertFalse((self.root / "final.txt").exists())
         verdicts.write_text("sub,verdict\n01,pass\n")
         resumed = self.spit_bash("run", str(dag))

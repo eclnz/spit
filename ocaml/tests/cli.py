@@ -70,7 +70,7 @@ mistake(
     usage=dag_usage,
 )
 mistake("dag", "x.txt", says="`dag` takes a RECIPE.spitin or a PIPELINE.spit, not `x.txt`", usage=dag_usage)
-run("check", "missing.spit", success=False, status=1)
+run("check", "missing.spit", success=False, status=2)
 mistake(
     "check",
     "x.spitin",
@@ -80,7 +80,7 @@ mistake(
 with tempfile.TemporaryDirectory(prefix="spit-messages-") as temporary:
     folder = Path(temporary).resolve()
     missing = subprocess.run([str(compiler), "check", "missing.spit"], cwd=folder, capture_output=True, text=True)
-    assert (missing.returncode, missing.stderr) == (1, "missing.spit: No such file or directory\n"), missing
+    assert (missing.returncode, missing.stderr) == (2, "missing.spit: No such file or directory\n"), missing
     (folder / "bad.spit").write_text(
         'source raw: FILE(Text, ext: ".txt", dims: [sub])\n'
         '    path: "data/{sub}"\n'

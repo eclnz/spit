@@ -72,4 +72,4 @@ let () =
   | Ok () -> ()
   | Error errors ->
       List.iter (fun error -> prerr_endline (render error)) errors;
-      exit 1
+      exit 2

@@ -303,6 +303,12 @@ def _parser() -> argparse.ArgumentParser:
             command.add_argument("--json", action="store_true", help="print the plan as JSON")
         if action is Action.RUN:
             command.add_argument(
+                "--json",
+                action="store_true",
+                help="print the run's result as JSON: the counts, and each job's outcome, error and log",
+            )
+        if action is Action.RUN:
+            command.add_argument(
                 "-j",
                 "--cores",
                 type=int,
@@ -675,6 +681,7 @@ def _planning_command(args: argparse.Namespace, selected: Selected, run: runs.Ru
         confirm_replacements=not args.yes and args.files[0] != "-",
         ask_over=args.ask_over,
         quiet=args.quiet,
+        json=args.json,
     )
 
 

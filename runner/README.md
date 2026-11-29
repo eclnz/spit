@@ -14,7 +14,7 @@ spit-bash plan dataset.spitin
 spit-bash run dataset.spitin -j 4
 ```
 
-`spit-bash --version` (`-V`) prints the installed runner's release version. `spit-bash --dag-version` prints the `.spitdag` format version it reads. Compare it with `spit --dag-version` to check whether the compiler writes that format.
+`spit-bash --version` (`-V`) prints the installed runner's release version. `spit-bash --dag-version` prints the `.spitdag` format version it reads. A DAG's own `version` field says which format `spit dag` wrote.
 
 `spit-bash` takes what `spit dag` takes, and runs `spit dag` on it:
 
@@ -36,6 +36,8 @@ spit dag dataset.spitin | spit-bash run - -j 4
 ```
 
 A saved DAG is a snapshot of the pipeline it was made from. It records each of the pipeline's files with its git blob id, so `plan` and `run` compare them with the files on disk, and warn when one has changed or gone, as `warning: the pipeline changed since this DAG was written: digits.spit. Run the recipe, or spit dag again.` The DAG still runs as written. A DAG made from a recipe in the same command is never stale, so it is not compared.
+
+`spit-bash` prints what a command was asked for on standard output: `plan`'s report, `explain`, `status`, `log`'s listing, and the line that sums up a `run`. Progress, notes, warnings and errors go to standard error, so `spit-bash run dataset.spitin > result.txt` keeps the summary and still shows each job start and finish. `run --json` prints the run's result as JSON instead: the counts the summary line gives, and each job's `outcome` (`done`, `checked`, `moved`, `current`, `kept`, `failed`, `not_run`, `held`, `not_required` or `blocked`), its `error` if it failed, and its `log`. It exits 0 when the command did what it was asked, 1 when it ran and found a problem in the work (a job failed or is blocked, `status` needs you, or a site check failed), and 2 when nothing was done because the command line or a file it reads was wrong, as [`spit` does](../docs/cli.md#output-and-exit-status).
 
 ## Choosing jobs
 

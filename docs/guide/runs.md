@@ -22,7 +22,7 @@ These commands use the plan saved in [Plans](plans.md). The runner also accepts 
 - `place`: valid existing outputs can be moved with `--move-files`.
 - `blocked`: an external prerequisite is unavailable.
 
-Review summaries identify rejected or pending artifacts separately from failed jobs. `plan --json` supplies decisions in a machine-readable report.
+Review summaries identify rejected or pending artifacts separately from failed jobs. `plan --json` supplies decisions in a machine-readable report, and `run --json` the outcome of each job.
 
 ## Rerun decisions
 

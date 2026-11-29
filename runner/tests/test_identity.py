@@ -479,9 +479,9 @@ class CommandLineTests(unittest.TestCase):
     def test_run_moves_the_files_and_executes_no_job(self):
         code, out, err = self.main("run", "--move-files")
         self.assertEqual(code, 0, err)
-        self.assertIn("  [2] moved   op2: final.txt -> derivatives/final.txt\n", out)
+        self.assertIn("  [2] moved   op2: final.txt -> derivatives/final.txt\n", err)
         self.assertIn("a tool that wrote those paths", err)
-        self.assertIn("0 done, 2 moved, 0 checked", err)
+        self.assertIn("0 done, 2 moved, 0 checked", out)
         self.assertFalse((self.root / "final.txt").exists())
         self.assertEqual((self.root / "derivatives/final.txt").stat().st_mtime_ns, self.before)
         self.assertNotIn("start", out)

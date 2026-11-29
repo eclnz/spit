@@ -80,6 +80,8 @@ Job 2: op2
 $ spit-bash run jobs.spitdag --cores 1
 exit 0
 --- stdout
+1 done, 0 checked, 0 failed, 0 current, 2 kept (upstream reran with unchanged output), 0 blocked
+--- stderr
 since the last run: 1 source.txt changed
 1 job can start, 2 jobs may run if an upstream output changes
 1 job will replace existing outputs:
@@ -90,13 +92,13 @@ Running 1 job, and 2 more that may, <time>
   [1] done    op1 in <time>; 2 left, <time>
   [2] skip    op2: upstream output unchanged
   [3] skip    op3: upstream output unchanged
---- stderr
 kept the 1 output that 1 job replaced (5B) in <root>/.spit-bash/runs/<run>/replaced; `spit-bash restore --dir <root>/.spit-bash --run <run>` puts it back
-1 done, 0 checked, 0 failed, 0 current, 2 kept (upstream reran with unchanged output), 0 blocked
 
 $ spit-bash run jobs.spitdag --cores 1 --verbose
 exit 0
 --- stdout
+1 done, 0 checked, 0 failed, 0 current, 2 kept (upstream reran with unchanged output), 0 blocked
+--- stderr
 since the last run: 1 source.txt changed
 1 job can start, 2 jobs may run if an upstream output changes
 [1] ready   op1: input changed
@@ -108,6 +110,4 @@ Running 1 job, and 2 more that may, <time>
   [1] done    op1 in <time>; 2 left, <time>
   [2] skip    op2: upstream output unchanged
   [3] skip    op3: upstream output unchanged
---- stderr
 kept the 1 output that 1 job replaced (5B) in <root>/.spit-bash/runs/<run>/replaced; `spit-bash restore --dir <root>/.spit-bash --run <run>` puts it back
-1 done, 0 checked, 0 failed, 0 current, 2 kept (upstream reran with unchanged output), 0 blocked

@@ -18,7 +18,7 @@ spit --help
 
 `spit --version` (`-V`) prints the compiler's release version. `spit --help` (`-h`) lists the commands, and `spit check --help` or `spit dag --help` describes one, each on standard output with exit status 0.
 
-A command line that SPIT can't read exits with status 2. It names what is wrong, then prints that command's usage, on standard error:
+A command line that SPIT can't read names what is wrong, then prints that command's usage, on standard error:
 
 ```text
 $ spit dag dataset.spitin --root data
@@ -29,7 +29,19 @@ usage: spit dag RECIPE.spitin [-o FILE]
 Run `spit dag --help` for its options.
 ```
 
-A misspelled command or option is named with the nearest one, as ``unknown command `chek`; did you mean `check`?``. A problem in the files themselves exits with status 1, as below.
+A misspelled command or option is named with the nearest one, as ``unknown command `chek`; did you mean `check`?``.
+
+### Output and exit status
+
+SPIT and `spit-bash` follow the same rules. What a command was asked for, a plan, a report or a result, goes to standard output; progress, notes, warnings and errors go to standard error. The exit status says how it went:
+
+| Status | Meaning |
+| --- | --- |
+| 0 | The command did what it was asked |
+| 1 | The command ran and found a problem in the work: a job failed or is blocked, `spit-bash status` needs you, or a site check failed |
+| 2 | Nothing was done: the command line was wrong, or a pipeline, recipe, DAG or other file it reads has a problem |
+
+`spit` only reads files, so it exits 0 or 2.
 
 ## `check`
 
@@ -45,7 +57,7 @@ spit check examples/runnable/weather/v1_means/v1_means.spit
 checked examples/runnable/weather/v1_means/v1_means.spit
 ```
 
-`check` reads no data, so it does not see a recipe's `inputs`, exclusions or requirements. It takes a `.spit` file; given a recipe, it says to plan it with `spit dag`, which checks the recipe. Each problem is printed on standard error as `FILE:LINE:COLUMN: message`, and the exit status is 1:
+`check` reads no data, so it does not see a recipe's `inputs`, exclusions or requirements. It takes a `.spit` file; given a recipe, it says to plan it with `spit dag`, which checks the recipe. Each problem is printed on standard error as `FILE:LINE:COLUMN: message`, and the exit status is 2:
 
 ```text
 pipeline.spit:3:12: nope: unknown operation
@@ -67,7 +79,7 @@ spit dag pipeline.spit --root data --output-root results -o pipeline.spitdag
 - **A pipeline** (`.spit`) plans on its own when it declares its `root`, or with `--root DIR`. `--output-root DIR` sets where outputs go. A root declared both in the pipeline and on the command line is an error.
 - `spit dag PIPELINE INVENTORY` plans a pipeline over a saved inventory of inputs instead of discovering them.
 
-`dag` fails, with exit status 1, when a job's input is missing or a recipe rule fails. It prints the cause on standard error, such as `cal: missing input for calibrate at station=b`. A plan is all or nothing: fix the data or exclude it in the recipe, then plan again.
+`dag` fails, with exit status 2, when a job's input is missing or a recipe rule fails. It prints the cause on standard error, such as `cal: missing input for calibrate at station=b`. A plan is all or nothing: fix the data or exclude it in the recipe, then plan again.
 
 ## A practical sequence
 

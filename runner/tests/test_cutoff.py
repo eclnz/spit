@@ -102,10 +102,10 @@ class CutoffTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("[2] may run op2: runs if an upstream output changes", out)
         self.assertIn("1 job can start, 2 jobs may run if an upstream output changes", out)
-        code, _, err = call("run", str(path))
+        code, out, err = call("run", str(path))
         self.assertEqual(code, 0, err)
         self.assertIn(
-            "1 done, 0 checked, 0 failed, 0 current, 2 kept (upstream reran with unchanged output), 0 blocked", err
+            "1 done, 0 checked, 0 failed, 0 current, 2 kept (upstream reran with unchanged output), 0 blocked", out
         )
 
     def test_the_estimate_counts_a_maybe_job_until_it_is_skipped(self):
@@ -114,10 +114,10 @@ class CutoffTests(unittest.TestCase):
         path.write_text(json.dumps(placed(self.data)))
         code, out, err = call("run", str(path))
         self.assertEqual(code, 0, err)
-        self.assertRegex(out, r"(?m)^Running 1 job, and 2 more that may, (about|under) ")
-        self.assertRegex(out, r"\[1\] done +op1 in [^;]+; 2 left, (about|under) ")
+        self.assertRegex(err, r"(?m)^Running 1 job, and 2 more that may, (about|under) ")
+        self.assertRegex(err, r"\[1\] done +op1 in [^;]+; 2 left, (about|under) ")
         self.assertRegex(
-            out, r"\[2\] skip +op2: upstream output unchanged\n +\[3\] skip +op3: upstream output unchanged\n"
+            err, r"\[2\] skip +op2: upstream output unchanged\n +\[3\] skip +op3: upstream output unchanged\n"
         )
 
     def test_a_failed_job_stops_the_maybes_below_it(self):

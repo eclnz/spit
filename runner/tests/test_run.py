@@ -635,7 +635,7 @@ class HashingTests(unittest.TestCase):
                 seen.append((type(event).__name__, getattr(event, "job", None)))
                 show(event)
 
-            with mock.patch.object(executor_module, "hash_both", delayed), contextlib.redirect_stdout(output):
+            with mock.patch.object(executor_module, "hash_both", delayed), contextlib.redirect_stderr(output):
                 asyncio.run(execute(dag, decisions, state, Options(new_run(dag.layout.runs), cores=1), on_event))
             state.close()
             order = [(kind, job.id) for kind, job in seen if job is not None]

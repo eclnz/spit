@@ -16,7 +16,7 @@ from .execute.scheduler import Result, execute
 from .leftovers import Leftover, leftovers, lines as leftover_lines, remove as remove_leftovers
 from .model import Admission, Dag, DagError, Layout
 from .plan import Decision, Status, explained, plan, writes
-from .report import run_text
+from .report import run_json, run_text
 from .report.causes import decided
 from .report.changes import change_lines, save_sources, saved_sources
 from .report.explain import explain
@@ -70,6 +70,7 @@ class RunCommand:
     ask_over: float
     refresh: Callable[[], Dag] | None = None
     quiet: bool = False
+    json: bool = False
 
 
 PlanningCommand = PlanCommand | ExplainCommand | RunCommand
@@ -189,10 +190,11 @@ def _prepare_plan(
     if isinstance(command, PlanCommand) and command.json:
         print(document(dag, decisions, review_json(everything, decisions)))
     else:
+        report = sys.stdout if isinstance(command, PlanCommand) else sys.stderr
         for line in change_lines(everything, decisions, state.jobs, saved_sources(layout.sources)):
-            print(line)
+            print(line, file=report)
         for line in listing(dag, decisions, command.verbose):
-            print(line)
+            print(line, file=report)
         if isinstance(command, PlanCommand):
             for line in review_lines(review_reports(everything, decisions), verbose=command.verbose):
                 print(line)
@@ -351,10 +353,13 @@ def _finish_run(
         and not rejected_paths.isdisjoint(decision.job.output_paths)
         for decision in decisions
     )
-    print(
-        run_text.summary_line(summary, gates[Status.HELD.value], gates[Status.REJECTED.value], current_rejected),
-        file=sys.stderr,
-    )
+    held, rejected = gates[Status.HELD.value], gates[Status.REJECTED.value]
+    line = run_text.summary_line(summary, held, rejected, current_rejected)
+    if command.json:
+        print(line, file=sys.stderr)
+        print(run_json.document(decisions, results, summary, after, held, rejected))
+    else:
+        print(line)
     released = {job.id for job in everything.gated if job.status is Admission.HELD} - gated
     if released:
         print(run_text.released_note(len(released)), file=sys.stderr)

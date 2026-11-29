@@ -60,19 +60,19 @@ Job 1: op1
 $ spit-bash run jobs.spitdag --cores 1
 exit 0
 --- stdout
+0 done, 1 checked, 0 failed, 1 current, 0 blocked
+--- stderr
 1 job needs only its checks, 1 job is current
   [1] check   op1
   [1] checked op1
---- stderr
-0 done, 1 checked, 0 failed, 1 current, 0 blocked
 
 $ spit-bash run jobs.spitdag --cores 1 --verbose
 exit 0
 --- stdout
+0 done, 1 checked, 0 failed, 1 current, 0 blocked
+--- stderr
 1 job needs only its checks, 1 job is current
 [1] check   op1: checks not yet run on these files
 [2] current op2: current
   [1] check   op1
   [1] checked op1
---- stderr
-0 done, 1 checked, 0 failed, 1 current, 0 blocked

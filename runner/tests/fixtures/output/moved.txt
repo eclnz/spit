@@ -66,23 +66,23 @@ Job 2: op2
 $ spit-bash run jobs.spitdag --cores 1 --move-files
 exit 0
 --- stdout
+0 done, 1 moved, 0 checked, 0 failed, 1 current, 0 blocked
+--- stderr
 1 job will move its outputs, 1 job is current
 
 Moving the outputs of 1 job
   [1] moved   op1: work/upper.txt -> moved/upper.txt
---- stderr
 outputs were moved to the paths the pipeline now gives them; a tool that wrote those paths into its output is not rerun
-0 done, 1 moved, 0 checked, 0 failed, 1 current, 0 blocked
 
 $ spit-bash run jobs.spitdag --cores 1 --verbose --move-files
 exit 0
 --- stdout
+0 done, 1 moved, 0 checked, 0 failed, 1 current, 0 blocked
+--- stderr
 1 job will move its outputs, 1 job is current
 [1] place   op1: moves work/upper.txt -> moved/upper.txt
 [2] current op2: current
 
 Moving the outputs of 1 job
   [1] moved   op1: work/upper.txt -> moved/upper.txt
---- stderr
 outputs were moved to the paths the pipeline now gives them; a tool that wrote those paths into its output is not rerun
-0 done, 1 moved, 0 checked, 0 failed, 1 current, 0 blocked
