@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import confirm, runs, tools
 from .cause import Why
+from .execute.job import prune_emptied
 from .execute.options import Options
 from .execute.scheduler import Result, execute
 from .leftovers import Leftover, leftovers, lines as leftover_lines, remove as remove_leftovers
@@ -194,7 +195,8 @@ def _prepare_plan(
                 print(line)
     if movable:
         print(move_hint(movable), file=sys.stderr)
-    found = () if everything.left_out else leftovers(everything, state.jobs)
+    rerunning = frozenset(decision.job.work.key for decision in decisions if decision.status is Status.RUN)
+    found = () if everything.left_out else leftovers(everything, state.jobs, rerunning)
     if isinstance(command, PlanCommand):
         for line in leftover_lines(found, command.verbose, False):
             print(line, file=sys.stderr)
@@ -312,6 +314,15 @@ def _finish_run(
     run_text.report_failures(dag, summary, command.verbose)
     if summary.placed:
         print(run_text.moved_note(), file=sys.stderr)
+        prune_emptied(
+            dag,
+            (
+                old
+                for decision in decisions
+                if decision.status is Status.PLACE and decision.placement is not None
+                for old, _ in decision.placement.moves
+            ),
+        )
     for note in run_text.varied_notes(results):
         print(note, file=sys.stderr)
     for line in run_text.replaced_lines(run):

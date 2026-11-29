@@ -17,16 +17,19 @@ class Leftover:
     size: int
     folder: bool
     unchanged: bool
+    claimed: bool = False
 
 
-def leftovers(everything: Dag, records: dict[str, Record]) -> tuple[Leftover, ...]:
+def leftovers(
+    everything: Dag, records: dict[str, Record], rerunning: frozenset[str] = frozenset()
+) -> tuple[Leftover, ...]:
     claimed = {job.work.key for job in everything.jobs}
     used = {path for job in everything.jobs for path in (*job.input_paths, *job.output_paths)}
     used.update(everything.external_inputs)
     used.update(path for job in everything.gated for path in job.outputs)
     found = []
     for key, record in records.items():
-        if key in claimed or record.output_paths is None:
+        if (key in claimed and key not in rerunning) or record.output_paths is None:
             continue
         for slot, path in record.output_paths.items():
             recorded = record.outputs.get(slot)
@@ -38,7 +41,7 @@ def leftovers(everything: Dag, records: dict[str, Record]) -> tuple[Leftover, ..
             except DagError:
                 continue
             if now is not None:
-                found.append(Leftover(key, path, now.size, folder, stored(now) == recorded))
+                found.append(Leftover(key, path, now.size, folder, stored(now) == recorded, key in claimed))
     return tuple(sorted(found, key=lambda leftover: leftover.path))
 
 
@@ -52,7 +55,7 @@ def remove(dag: Dag, found: tuple[Leftover, ...]) -> tuple[StateWrite, ...]:
             shutil.rmtree(path)
         else:
             path.unlink()
-    forgotten = sorted({leftover.key for leftover in found} - kept_keys)
+    forgotten = sorted({leftover.key for leftover in found if not leftover.claimed} - kept_keys)
     return tuple(StateWrite(key, None) for key in forgotten)
 
 
@@ -66,7 +69,12 @@ def lines(found: tuple[Leftover, ...], verbose: bool, removing: bool) -> list[st
     total = amount(sum(leftover.size for leftover in found))
     changed = sum(not leftover.unchanged for leftover in found)
     noun = "output" if len(found) == 1 else "outputs"
-    head = f"{len(found)} {noun} ({total}) left over from jobs the pipeline no longer has"
+    whose = (
+        "at paths the pipeline no longer writes"
+        if any(leftover.claimed for leftover in found)
+        else "from jobs the pipeline no longer has"
+    )
+    head = f"{len(found)} {noun} ({total}) left over {whose}"
     if removing:
         head += "; removing those unchanged since their run" + (f", keeping {changed} changed" if changed else "")
     else:
@@ -83,4 +91,9 @@ def lines(found: tuple[Leftover, ...], verbose: bool, removing: bool) -> list[st
         if verbose
         else []
     )
-    return [head, *listed]
+    later = (
+        ["  once their jobs run, the runner no longer records them; `spit-bash clean` lists them then"]
+        if not removing and any(leftover.claimed for leftover in found)
+        else []
+    )
+    return [head, *listed, *later]
