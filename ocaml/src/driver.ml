@@ -6,6 +6,11 @@ let read_file path =
     ~finally:(fun () -> close_in channel)
     (fun () -> really_input_string channel (in_channel_length channel))
 
+let in_file path result =
+  Result.map_error
+    (fun (e : error) -> if e.file = None then { e with file = Some path } else e)
+    result
+
 let absolute base path =
   let path = if Filename.is_relative path then Filename.concat base path else path in
   let parts = String.split_on_char '/' path in
@@ -62,7 +67,7 @@ let check path =
 
 let dag pipeline_path inventory_path =
   let* checked = check pipeline_path in
-  let* inventory = one (Inventory.parse (read_file inventory_path)) in
+  let* inventory = one (in_file inventory_path (Inventory.parse (read_file inventory_path))) in
   let* resolved = one (Resolve.resolve checked inventory) in
   let* paths = one (Paths.bind resolved) in
   let pipeline_folder = Filename.dirname (absolute (Sys.getcwd ()) pipeline_path) in
@@ -105,13 +110,16 @@ let pipeline path root output_root =
   let* checked = check path in
   let folder = Filename.dirname (absolute (Sys.getcwd ()) path) in
   let* root = one (directory "root" root checked.pipeline.syntax.root folder) in
+  let* () =
+    if root = None then one (error ~file:path Problem.Discovery_needs_root) else Ok ()
+  in
   let* output_root =
     one (directory "output" output_root checked.pipeline.syntax.output_dir folder)
   in
   discover_dag checked root output_root folder
 
 let recipe path =
-  let* recipe = one (Recipe.parse (read_file path)) in
+  let* recipe = one (in_file path (Recipe.parse (read_file path))) in
   let folder = Filename.dirname (absolute (Sys.getcwd ()) path) in
   let pipeline_path = absolute folder recipe.pipeline in
   let* checked = check pipeline_path in
@@ -133,7 +141,8 @@ let recipe path =
       (match recipe.tools with
       | None -> Ok []
       | Some path ->
-          let* tools = Tool_env.parse (read_file (absolute folder path)) in
+          let tools_path = absolute folder path in
+          let* tools = in_file tools_path (Tool_env.parse (read_file tools_path)) in
           let+ () = Tool_env.validate checked.pipeline.syntax.tools tools in
           tools)
   in

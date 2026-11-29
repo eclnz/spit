@@ -71,6 +71,29 @@ mistake(
 )
 mistake("dag", "x.txt", says="`dag` takes a RECIPE.spitin or a PIPELINE.spit, not `x.txt`", usage=dag_usage)
 run("check", "missing.spit", success=False, status=1)
+mistake(
+    "check",
+    "x.spitin",
+    says="`x.spitin` is a recipe; `spit check` takes its pipeline, and `spit dag x.spitin` checks the recipe",
+    usage=check_usage,
+)
+with tempfile.TemporaryDirectory(prefix="spit-messages-") as temporary:
+    folder = Path(temporary).resolve()
+    missing = subprocess.run([str(compiler), "check", "missing.spit"], cwd=folder, capture_output=True, text=True)
+    assert (missing.returncode, missing.stderr) == (1, "missing.spit: No such file or directory\n"), missing
+    (folder / "bad.spit").write_text(
+        'source raw: FILE(Text, ext: ".txt", dims: [sub])\n'
+        '    path: "data/{sub}"\n'
+        'operation copy: (input: FILE(Text, ext: ".txt")) -> FILE(Text, ext: ".txt")\n'
+        "    command: cp {inptu} {output}\n"
+        "product copied: copy(raw)\n"
+        '    path: "out/{sub}"\n'
+    )
+    bad = subprocess.run([str(compiler), "check", "bad.spit"], cwd=folder, capture_output=True, text=True)
+    assert bad.stderr == "bad.spit:4:17: inptu: placeholder names no port or job dimension\n", bad.stderr
+    (folder / "rootless.spit").write_text((folder / "bad.spit").read_text().replace("{inptu}", "{input}"))
+    rootless = subprocess.run([str(compiler), "dag", "rootless.spit"], cwd=folder, capture_output=True, text=True)
+    assert rootless.stderr.startswith("rootless.spit: root: the pipeline names no dataset root; give `--root DIR`")
 
 with tempfile.TemporaryDirectory(prefix="spit-cli-") as temporary:
     folder = Path(temporary).resolve()

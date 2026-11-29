@@ -26,6 +26,26 @@ let write (text, output) =
         ~finally:(fun () -> close_out channel)
         (fun () -> output_string channel (text ^ "\n"))
 
+let shown path =
+  let prefix = Sys.getcwd () ^ "/" in
+  if String.starts_with ~prefix path then
+    String.sub path (String.length prefix) (String.length path - String.length prefix)
+  else path
+
+let render (e : Data.error) =
+  let subject, message = Problem.parts e.problem in
+  let e = { e with file = Option.map shown e.file } in
+  let subject = shown subject in
+  let location =
+    match (e.file, e.span) with
+    | None, None -> ""
+    | Some file, None -> file ^ ": "
+    | file, Some span ->
+        let line, column = Source.position (Source.index span.source) span.start in
+        Printf.sprintf "%s%d:%d: " (Option.fold ~none:"" ~some:(fun file -> file ^ ":") file) line column
+  in
+  location ^ if Some subject = e.file then message else subject ^ ": " ^ message
+
 let mistaken ({ message; command } : Options.mistake) =
   prerr_endline ("spit: " ^ message);
   prerr_endline (Options.usage command);
@@ -51,17 +71,5 @@ let () =
   match result with
   | Ok () -> ()
   | Error errors ->
-      List.iter
-        (fun (e : Data.error) ->
-          let location =
-            match e.span with
-            | None -> ""
-            | Some span ->
-                let line, column = Source.position (Source.index span.source) span.start in
-                Printf.sprintf "line %d, column %d: " line column
-          in
-          prerr_endline
-            (Option.fold ~none:"" ~some:(fun file -> file ^ ": ") e.file
-            ^ location ^ Problem.render e.problem))
-        errors;
+      List.iter (fun error -> prerr_endline (render error)) errors;
       exit 1

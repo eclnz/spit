@@ -45,10 +45,10 @@ spit check examples/runnable/weather/v1_means/v1_means.spit
 checked examples/runnable/weather/v1_means/v1_means.spit
 ```
 
-`check` reads no data, so it does not see a recipe's `inputs`, exclusions or requirements. It takes a `.spit` file: a recipe is checked when `dag` plans it. Each problem is printed on standard error with its file, line and column, and the exit status is 1:
+`check` reads no data, so it does not see a recipe's `inputs`, exclusions or requirements. It takes a `.spit` file; given a recipe, it says to plan it with `spit dag`, which checks the recipe. Each problem is printed on standard error as `FILE:LINE:COLUMN: message`, and the exit status is 1:
 
 ```text
-pipeline.spit: line 3, column 12: nope: unknown operation
+pipeline.spit:3:12: nope: unknown operation
 ```
 
 ## `dag`

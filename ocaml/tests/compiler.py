@@ -93,7 +93,7 @@ product copied: copy(raw)
         assert fragment in run("check", pipeline, success=False).stderr
     pipeline.write_text(base.replace("copy(raw)", "copy(missing)"))
     error = run("check", pipeline, success=False).stderr
-    assert "line 8, column 22" in error, error
+    assert f"{pipeline}:8:22: " in error, error
     pipeline.write_text(base + '    path: "field_acq-1.5T/{site}/{run}"\n')
     paths = json.loads(run("dag", pipeline, inventory).stdout)
     assert paths["jobs"][0]["outputs"]["output"]["path"] == "field_acq-1.5T/a/2.txt"

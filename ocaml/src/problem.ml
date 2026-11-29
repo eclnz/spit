@@ -228,7 +228,10 @@ let parts = function
   | Inventory_unsupported ->
       ("inventory", "the experiment accepts roots and a flat sources: section of identities")
   | Directory_twice name -> (name, "directory is declared both in pipeline and on command line")
-  | Discovery_needs_root -> ("root", "source discovery needs a root directory")
+  | Discovery_needs_root ->
+      ( "root",
+        "the pipeline names no dataset root; give `--root DIR`, add a `root:` line to the \
+         pipeline, or plan it from a recipe" )
   | Pipeline_and_recipe name -> ("recipe", name ^ " is declared in both pipeline and recipe")
   | Recipe_field_twice name -> ("recipe", name ^ " is declared twice")
   | Recipe_field_empty name -> ("recipe", name ^ " needs a value")
@@ -274,7 +277,12 @@ let parts = function
   | Import_missing name -> (name, "selected import does not exist")
   | Import_collision name -> (name, "import collides with an existing definition")
   | Import_cycle path -> (path, "import cycle")
-  | Read_failed { path; message } -> (path, message)
+  | Read_failed { path; message } ->
+      let prefix = path ^ ": " in
+      ( path,
+        if String.starts_with ~prefix message then
+          String.sub message (String.length prefix) (String.length message - String.length prefix)
+        else message )
   | Verify_names_inputs -> ("verify", "verify commands may name only input ports")
   | Property_on_input name -> (name, "path properties belong to output ports")
   | Stem_needs_extension name -> (name, "stem and prefix require a declared extension")

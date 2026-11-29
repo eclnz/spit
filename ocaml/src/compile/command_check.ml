@@ -85,9 +85,16 @@ let is_many context = function
       match input context name with Some i -> context.params.(i).many | _ -> false)
   | _ -> false
 
+let located (span : span) (result : (unit, error) result) =
+  match result with
+  | Error ({ span = None; _ } as e) -> Error { e with span = Some span }
+  | result -> result
+
 let validate_word context word =
   let* _ =
-    read_list (function Text _ -> Ok () | Expand e -> check_expansion context e.value) word.parts
+    read_list
+      (function Text _ -> Ok () | Expand e -> located e.span (check_expansion context e.value))
+      word.parts
   in
   if
     List.exists (function Expand e -> is_many context e.value | _ -> false) word.parts

@@ -70,6 +70,9 @@ let wants_help arguments = List.exists (fun argument -> argument = "--help" || a
 
 let check = function
   | [] -> mistake ~command:Check_command "`check` needs a PIPELINE"
+  | [ path ] when Filename.check_suffix path ".spitin" ->
+      mistake ~command:Check_command
+        (Printf.sprintf "`%s` is a recipe; `spit check` takes its pipeline, and `spit dag %s` checks the recipe" path path)
   | [ path ] when not (is_option path) -> Ok (Check path)
   | arguments -> (
       match List.find_opt is_option arguments with

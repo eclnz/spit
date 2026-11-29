@@ -453,7 +453,9 @@ def _read_dag(args: argparse.Namespace) -> tuple[str, str | None]:
             if result.returncode != 0 or not line.startswith("note: "):
                 print(line, file=sys.stderr)
     if result.returncode != 0:
-        raise DagError(f"`spit dag` exited with status {result.returncode}")
+        raise DagError(
+            f"nothing was planned or run: `spit dag` stopped with status {result.returncode}, for the reasons above"
+        )
     return result.stdout, None if scan else args.root
 
 
