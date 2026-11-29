@@ -148,6 +148,8 @@ type program = {
   origins : (string, origin) Hashtbl.t;
 }
 
+type product_review = { candidate : Product_id.t; evidence : Product_id.t list; span : span }
+
 type checked = {
   symbols : symbols;
   products : product array;
@@ -155,6 +157,7 @@ type checked = {
   sources : Product_id.t array;
   steps : step array;
   pipeline : program;
+  reviews : product_review list;
 }
 
 type entities = (Symbol.t * Symbol.t) array

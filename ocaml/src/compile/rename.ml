@@ -78,6 +78,8 @@ let setting names (value : Setting.t) =
   | Anchored (target, value) -> Anchored (operation_target names target, value)
   | Path (target, text) -> Path (artifact_target names target, text)
   | Ext (target, ext) -> Ext (artifact_target names target, ext)
+  | Product_review (name, evidence) ->
+      Product_review (names.artifact name, List.map names.artifact evidence)
   | Gate (kind, target, uses) ->
       Gate
         ( kind,

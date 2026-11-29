@@ -137,6 +137,7 @@ module Setting = struct
     | Anchored of operation_target * bool
     | Path of artifact_target * pattern
     | Gate of Gate_kind.t * artifact_target * gate_use list
+    | Product_review of string * string list
     | Ext of artifact_target * extension
     | Entities of dimension_target * entity_setting
 end
@@ -147,6 +148,7 @@ type binding = {
   names : string list;
   call : call;
   declared : declared option;
+  review : string list option;
 }
 
 type operation_decl = {

@@ -6,6 +6,9 @@ flowchart LR
     paths --> names["string array<br/>paths by artifact id"]
     resolved --> commands["Command.bind<br/>Artifact_check.bind<br/>Artifact_check.screens"]
     names --> commands
+    resolved --> review_targets["Product_reviews.bind"]
+    names --> review_targets
+    review_targets --> writer
     checked["Data.checked"] --> provenance["Provenance.bind"]
     provenance --> origins["Provenance.t"]
     resolved --> writer["Dag.write"]
@@ -38,6 +41,12 @@ The [DAG format](../spitdag.md) owns the saved document's fields. Binding suppli
 - Imported source files remain distinct even when their contents are identical: `identical_library_text_keeps_distinct_file_identities` in [provenance tests](https://github.com/eclnz/spit/blob/dev/ocaml/tests/provenance_tests.ml).
 - A primitive step records its own file and line with no enclosing call: `a_primitive_step_keeps_its_written_location` in [provenance tests](https://github.com/eclnz/spit/blob/dev/ocaml/tests/provenance_tests.ml).
 - The retained reference plans have consistent producers, consumers, terminal outputs and argument paths: [`validate`](https://github.com/eclnz/spit/blob/dev/examples/checks/graph.py), run by the [reference checker](https://github.com/eclnz/spit/blob/dev/examples/checks/check.py).
+
+## Product reviews
+
+- `Data.checked.reviews` records a reviewed product and its evidence product ids. [`Review_product.check`](https://github.com/eclnz/spit/blob/dev/ocaml/src/compile/review_product.ml) validates evidence dimensions and a dependency graph containing both work and reviews. Evidence prerequisites may bypass their own review; another review still gates them.
+- [`Product_reviews.bind`](https://github.com/eclnz/spit/blob/dev/ocaml/src/output/product_reviews.ml) indexes artifacts by product and entity values, then matches evidence for each candidate. It emits product-wide targets using the [DAG review contract](../spitdag.md#reviews).
+- Composite-local evidence, missing matches and review cycles are checked by [product review tests](https://github.com/eclnz/spit/blob/dev/ocaml/tests/product_review_tests.ml). Runner-owned verdict sheets and evidence scheduling are checked by [review integrations](https://github.com/eclnz/spit/blob/dev/runner/tests/test_reviews.py).
 
 ## Failure
 

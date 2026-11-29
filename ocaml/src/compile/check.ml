@@ -86,7 +86,7 @@ let supported problems pipeline declarations =
                             declarations.operations) ->
                     error (Problem.Uses_unknown_operation name)
                 | _ -> Ok ())
-          | Gate (_, _, _) | Resources _ | Anchored _ -> Ok ()
+          | Gate (_, _, _) | Product_review _ | Resources _ | Anchored _ -> Ok ()
           | _ -> error (Problem.Not_implemented ("setting", "this setting is")))
         declarations.settings
     in
@@ -665,4 +665,5 @@ let check program =
               sources = Array.of_list sources;
               steps = Array.of_list steps;
               pipeline = program;
+              reviews = [];
             })

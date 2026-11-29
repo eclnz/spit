@@ -36,6 +36,7 @@ let check path =
   let result =
     let* expanded = one (Expand.expand pipeline) in
     let* checked = Check.check expanded in
+    let* checked = one (Review_product.check checked) in
     let+ () = Path_check.validate checked in
     checked
   in
@@ -140,6 +141,9 @@ let recipe path =
     List.filter_map
       (function Ast.Review name -> Some name | _ -> None)
       checked.pipeline.syntax.gates
+    @ List.map
+        (fun (review : Data.product_review) -> (Data.product checked review.candidate).name)
+        checked.reviews
   in
   let* reviews =
     one

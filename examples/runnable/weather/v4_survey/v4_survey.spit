@@ -2,8 +2,6 @@
 # reported, and a person looks at each site's series before it is used.
 use stats: "../shared/stats.spit"
 
-review: looked_at
-
 screen positive_count:
     command: grep -Eq '^[1-9][0-9]*$' {ARTIFACT()}
 
@@ -18,8 +16,6 @@ default entities: ENTITY_FORMAT(assignment: "=", separator: "_")
 default path: "{PRODUCT()}[/{ENTITIES()}]"
 default ext: ".txt"
 default check: [stats.nonempty]
-# Every output is judged, unless it says otherwise.
-default review: [looked_at]
 
 # Both clean and tally run for every site, so there is a series to look at,
 # but what reads a series waits for a verdict. The cleaned series is judged by
@@ -27,7 +23,7 @@ default review: [looked_at]
 operation clean: (
     days: MANY(FILE(Readings, ext: ".csv"), min: 2),
     offset: FILE(Offset, ext: ".txt"),
-) -> FILE(Readings, ext: ".csv", review: [looked_at])
+) -> FILE(Readings, ext: ".csv")
     verify: test -s {offset}
     command:
         awk -F, -v site={site} -v off={SCALAR(offset)} \
@@ -45,9 +41,11 @@ operation tally: (
         {alert} {series} > {output}
 
 # A regional total has no `site`, so the review does not judge it.
-operation total: (counts: MANY(FILE(Count, ext: ".txt"))) -> FILE(Count, ext: ".txt", review: [!looked_at])
+operation total: (counts: MANY(FILE(Count, ext: ".txt"))) -> FILE(Count, ext: ".txt")
     command: awk '{ s += $1 } END { print s }' {counts} > {output}
 
 product cleaned: clean(reading[vary: [day]], calibration)
+    review: true
 product alert_days: tally(cleaned, alert[each: [alert]])
+    review: true
 product region_total: total(alert_days[vary: [site]])

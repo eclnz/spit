@@ -1,6 +1,6 @@
 # OCaml compiler replacement
 
-Draft PR target: `dev`. Replace the executable and build without introducing DAG v19. Documentation migration is required. Usability scenario conversion and editor integration are excluded by the user's scope decision.
+Draft PR target: `dev`. Replace the executable and build while retaining current dev's saved-DAG contract. Documentation migration is required. Usability scenario conversion and editor integration are excluded by the user's scope decision.
 
 ## Current scope
 
@@ -29,7 +29,7 @@ The full runner run with the OCaml executable completed 649 tests: 35 failures, 
 
 The earlier verification below recorded the original acceptance scope. The user subsequently reduced the examples and excluded usability scenario conversion and editor integration; those exclusions are not merge blockers. The later pipeline and dataset regression checks compare OCaml checkpoints. They do not certify cross-compiler performance parity with the removed Rust implementation.
 
-The combined experiment remains on `codex/ocaml-dag-prototype`; DAG v19 remains on `codex/dag-artifact-table`. Neither is part of this replacement's format contract.
+The separate artifact-table experiment on `codex/dag-artifact-table` remains excluded. Current dev uses DAG version 19 for product-review evidence; that contract is included in the dev merge.
 
 ## Recipe loading checkpoint
 
@@ -125,3 +125,11 @@ The provenance fix and scope decisions landed in `219ab8ee`.
 The saved plan carries ordered composite calls and each job's source file, line and enclosing call. All six retained reference plans pass, including weather v3's existing expectation. Three provenance tests cover nested repeated calls, root-call source order, primitive origins and separate files with identical contents. Native and bytecode suites pass 226 plan tests with three known gaps. The binding architecture page describes the OCaml types and provenance path; unsupported editor guidance is removed from the public guide. The broader documentation migration remains required.
 
 The full runner suite passes 639 tests with two skips. Both performance regression checks against `4bf369b9` pass with unchanged work output after excluding provenance. Formatting, Messie, retained source links and the strict documentation build pass.
+
+## Merge with current dev
+
+The merge takes `692fa04d` and its product-review behavior: `review: true` attaches a review to a product, and `review: [plots, overview]` names evidence. Composite-local evidence is qualified per call. The compiler validates evidence dimensions and review dependency cycles and emits DAG v19. The runner keeps dev's evidence scheduling, generated verdict sheets and revision checks, and reads DAG v18 and v19. The shared compiler/runner version is `0.14.0`, above dev's `0.13.0`.
+
+The four F# prototype scripts are deleted at the user's request. All retired Rust files remain deleted; the incoming Rust review dependency behavior is implemented in OCaml and checked through both in-process cases and the incoming runner integrations. Native and bytecode suites pass 230 plan cases with three known gaps. All six reference checks, runner type checks, formatting, Messie and the strict documentation build pass.
+
+The full merged runner suite passes 654 tests with two skips. Timing thresholds pass against `2085a4a5`; the normalized dataset plan differs only in its intentional v18-to-v19 version field after excluding provenance.

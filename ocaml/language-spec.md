@@ -65,12 +65,13 @@ product climate: average(day_means[vary: [day]])
 
   ```text
   product written, written_summary: write(board)
-      review: [looked_at]
+      review: true
       outputs:
           written_summary:
               path: "{DIR(written)}/{STEM(written)}_summary"
   ```
 
+- `review: true` on a product requires a human verdict for each artifact it makes; `review: [plots, overview]` supplies evidence products instead. Evidence dimensions are a subset of the candidate's, each candidate needs matching evidence, and review dependencies must be acyclic. A composite body binds its evidence names within that call. A recipe names the reviewed product when assigning its CSV file.
 - A source's only child is `path`. Its gates are in its descriptor, as a port's and an output's are: gates go in a descriptor wherever there is one, and a product, whose value is a call, takes them as children.
 - `stage name:` contains products, nested stages and defaults. Sources and operations are declared at file level. Repeating a stage at the same level continues it. Stages group work; dependencies determine execution order.
 - `check name: (parameter, ...)` and `screen name: (parameter, ...)` have a `command:` child. An unparameterized gate omits the value. `review: name` declares a review with no command or parameters. Gate attachments are lists of names or parameterized gate calls.
@@ -163,7 +164,7 @@ exclude: GROUPS([region, site], when: COUNT(reading[where: {day: "2025-01-21"}])
 require: GROUPS([region, site], when: COUNT(reading) >= 2)
 prefer: "*/*/calibration.txt"
     reason: "dune was recalibrated in 2025"
-review looked_at: "../survey/qc/looked_at.csv"
+review cleaned: "../survey/qc/looked_at.csv"
 ```
 
 Recipe fields are `pipeline`, `root`, `output`, `tools`, `inputs`, repeated `exclude`, `require`, `prefer`, and named `review`. Input keys are source names, `contexts` or `default`. Reasons are quoted `reason:` children, never comments. `GROUP(record)` selects a group; `GROUPS(dimensions, when: condition)` selects groups satisfying a condition. `COUNT(artifact)` counts a group's artifacts, `COUNT(artifact[where: {dimension: "value", ...}])` those with all the given values, and `COUNT(CONTEXTS([dimension, ...]))` the group's contexts; a condition compares a count with a number, so whether a group has an artifact is `COUNT(...) > 0` and whether it lacks one is `COUNT(...) == 0`. `contexts:` under `inputs:` is a folder rule whose matches are groups even when they hold no files; `default:` is the rule for a source with no rule of its own, ahead of the pipeline's default path. A review the pipeline declares and the recipe gives no file has a `null` file in the plan. A recipe's rules spell `{ENTITIES()}` with the pipeline's `default entities`; a recipe sets no entity spelling of its own. `spit inputs` prints what discovery found and removed, and with `--unmatched` the files no rule reads; nothing reads its output back. Sources are always files or folders on disk: there are no hand-written records (#418). An `exclude` of a selection removes the artifacts it names, and one that names none is an error. A `prefer` value is a glob string, `*` matching within one name, that keeps the one path of an identity it matches; it is not expanded during parsing.

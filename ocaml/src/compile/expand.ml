@@ -112,6 +112,13 @@ let rewrite_binding environment (local : binding) =
     names = List.map fst names;
     name_spans = List.map snd names;
     call = { local.call with args = List.map (rewrite_arg environment) local.call.args };
+    review =
+      Option.map
+        (List.map (fun name ->
+             match List.assoc_opt name environment.inputs with
+             | Some arg -> ref_name arg.artifact
+             | None -> fst (local_name environment name local.span)))
+        local.review;
   }
 
 let expansion_environment (operation : operation_decl) (binding : binding) =
@@ -181,6 +188,7 @@ type expansion = {
   mutable contracts : composite_contract list;
   mutable next_call : int;
   origins : (string, origin) Hashtbl.t;
+  mutable review_settings : Setting.t located list;
 }
 
 let expand_binding (operations : (string, operation_decl) Hashtbl.t) expansion (binding : binding) =
@@ -190,6 +198,15 @@ let expand_binding (operations : (string, operation_decl) Hashtbl.t) expansion (
     if Stack.is_empty work then Ok (List.rev !result)
     else
       let binding, parent = Stack.pop work in
+      Option.iter
+        (fun evidence ->
+          List.iter
+            (fun name ->
+              expansion.review_settings <-
+                { span = binding.span; value = Setting.Product_review (name, evidence) }
+                :: expansion.review_settings)
+            binding.names)
+        binding.review;
       let* binding =
         match Hashtbl.find_opt operations (ref_name binding.call.callee) with
         | None -> Ok binding
@@ -245,6 +262,7 @@ let scope_bindings (value : scope) =
           name_spans = List.map (fun (_, s, _) -> s) outputs;
           call;
           declared;
+          review = None;
         })
     (List.mapi (fun i call -> (i, call)) value.jobs)
 
@@ -286,7 +304,9 @@ let rec expand_scope operations expansion (value : scope) =
 
 let expand program =
   let operations = operation_index program in
-  let expansion = { contracts = []; next_call = 0; origins = Hashtbl.create 32 } in
+  let expansion =
+    { contracts = []; next_call = 0; origins = Hashtbl.create 32; review_settings = [] }
+  in
   let* _ =
     Hashtbl.fold (fun _ operation acc -> operation :: acc) operations []
     |> List.sort (fun (a : operation_decl) b -> String.compare a.name b.name)
@@ -297,7 +317,11 @@ let expand program =
   let+ libraries = read_list (expand_scope operations expansion) program.libraries in
   {
     program with
-    syntax = { program.syntax with global };
+    syntax =
+      {
+        program.syntax with
+        global = { global with settings = global.settings @ List.rev expansion.review_settings };
+      };
     libraries;
     contracts = List.rev expansion.contracts;
     origins = expansion.origins;

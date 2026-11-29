@@ -387,7 +387,8 @@ let artifact_child entry =
   | "path" -> path value
   | "type" -> type_value value
   | "dims" -> each_name value
-  | "check" | "screen" | "review" -> gates value
+  | "review" -> ( match value.node with Boolean true -> () | _ -> each_name value)
+  | "check" | "screen" -> gates value
   | _ -> fail entry.span "unknown artifact setting"
 
 let default_setting entry =

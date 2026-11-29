@@ -381,6 +381,9 @@ let write ?(tools = []) ?(reviews = []) ?(removed = []) resolved paths ~root ~ou
       (Array.to_list resolved.jobs)
   in
   let ids = List.init (Array.length resolved.artifacts) (fun i -> Artifact_id.Artifact_id i) in
+  let* product_reviews =
+    Product_reviews.bind resolved reviews used (artifact_json with_ids resolved paths)
+  in
   let external_inputs =
     List.filter
       (fun id ->
@@ -439,7 +442,7 @@ let write ?(tools = []) ?(reviews = []) ?(removed = []) resolved paths ~root ~ou
   Ok
     (Object
        [
-         ("version", Number 18);
+         ("version", Number 19);
          ("generator", Object [ ("name", Text "spit"); ("version", Text Version.value) ]);
          ("root", option str root);
          ("output_root", option str output_root);
@@ -452,11 +455,13 @@ let write ?(tools = []) ?(reviews = []) ?(removed = []) resolved paths ~root ~ou
          ("screen_records", Object screen_records);
          ("left_out", List []);
          ( "reviews",
-           list
-             (review_json with_ids resolved paths reviews)
-             (List.filter_map
-                (function Review name -> Some name | _ -> None)
-                resolved.checked.pipeline.syntax.gates) );
+           List
+             (List.map
+                (review_json with_ids resolved paths reviews)
+                (List.filter_map
+                   (function Review name -> Some name | _ -> None)
+                   resolved.checked.pipeline.syntax.gates)
+             @ product_reviews) );
          ( "pipeline_files",
            list
              (fun (path, contents) ->

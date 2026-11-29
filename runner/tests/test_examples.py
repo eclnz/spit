@@ -47,7 +47,7 @@ class ExampleTests(unittest.TestCase):
         recipe = str(self.examples / "weather" / "v4_survey" / "v4_survey.spitin")
         result = spit_bash("run", recipe)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("review `looked_at`: 1 rejected, 1 held", result.stderr)
+        self.assertIn("review `cleaned`: 1 rejected, 1 held", result.stderr)
         made = {path.name for path in (self.examples / "weather/output/v4/alert_days").iterdir()}
         self.assertEqual(len(made), 4, made)
         self.assertFalse(any("alder" in name or "willow" in name for name in made), made)

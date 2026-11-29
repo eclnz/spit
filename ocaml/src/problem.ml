@@ -191,6 +191,10 @@ type t =
   | View_member_outside of { view : string; member : string; path : string }
   | Inside_output_folder of { product : string; folder : string; path : string }
   | Review_unknown of string
+  | Review_evidence_unknown of { product : string; evidence : string }
+  | Review_evidence_dimension of { product : string; evidence : string; dimension : string }
+  | Review_dependency_cycle of string list
+  | Review_evidence_missing of { product : string; evidence : string }
   | Screen_unknown of string
   | Recipe_rule of string
   | Contexts_twice
@@ -547,6 +551,14 @@ let parts = function
   | Screen_unknown name -> (name, "unknown screen")
   | Review_unknown name ->
       (name, "unknown review: declare it with `review " ^ name ^ "` in the pipeline")
+  | Review_evidence_unknown { product; evidence } ->
+      (product, "unknown evidence product `" ^ evidence ^ "`")
+  | Review_evidence_dimension { product; evidence; dimension } ->
+      (product, "cannot match evidence `" ^ evidence ^ "` by missing dimension `" ^ dimension ^ "`")
+  | Review_dependency_cycle chain ->
+      ("review", "review dependency cycle: " ^ String.concat " needs " chain)
+  | Review_evidence_missing { product; evidence } ->
+      (product, "has no matching evidence from `" ^ evidence ^ "`")
   | Review_arguments name -> (name, "a review takes no arguments: write `" ^ name ^ "`")
   | Recipe_review_unknown name -> (name, "the recipe names a review the pipeline does not declare")
   | Recipe_review_twice name -> (name, "the recipe gives this review's file twice")

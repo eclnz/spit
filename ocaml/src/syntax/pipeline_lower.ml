@@ -172,6 +172,19 @@ let setting operation artifact (entry : entry) =
   | "path" -> wrap (Setting.Path (artifact, pattern (Schema.entry_value entry)))
   | "ext" -> wrap (Setting.Ext (artifact, Replace (Schema.text_value (Schema.entry_value entry))))
   | "entities" -> entity_settings (Schema.entry_value entry)
+  | "review" when match artifact with Named_artifact _ -> true | _ -> false ->
+      let name =
+        match artifact with
+        | Named_artifact name -> name
+        | _ -> invalid_arg "a product review targets a named artifact"
+      in
+      let value = Schema.entry_value entry in
+      let evidence =
+        match value.node with
+        | Boolean true -> []
+        | _ -> List.map Schema.name_value (Schema.list_value value)
+      in
+      wrap (Setting.Product_review (name, evidence))
   | ("check" | "screen" | "review") as key ->
       wrap
         (Setting.Gate
@@ -250,6 +263,14 @@ let binding (entry : entry) =
     name_spans = List.map (fun (n : string located) -> n.span) entry.names;
     call = { span = value.span; callee_span = callee.span; callee = reference callee; args };
     declared;
+    review =
+      Option.map
+        (fun child ->
+          let value = Schema.entry_value child in
+          match value.node with
+          | Boolean true -> []
+          | _ -> List.map Schema.name_value (Schema.list_value value))
+        (List.find_opt (fun child -> child.keyword.value = "review") entry.children);
   }
 
 let param (arg : argument) =

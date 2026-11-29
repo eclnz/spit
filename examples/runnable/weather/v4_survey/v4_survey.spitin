@@ -36,4 +36,5 @@ require: GROUPS([region, site], when: COUNT(reading[where: {day: "2025-01-05"}])
 require: GROUPS([region], when: COUNT(CONTEXTS([region, site])) >= 2)
 
 # A person's verdicts on each site's cleaned series.
-review looked_at: "../survey/qc/looked_at.csv"
+review cleaned: "../survey/qc/looked_at.csv"
+review alert_days: "../survey/qc/looked_at.csv"

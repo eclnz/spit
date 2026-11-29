@@ -12,5 +12,6 @@ let () =
       ("companions", Companion_tests.tests);
       ("folders", Folder_tests.tests);
       ("reviews", Review_tests.tests);
+      ("product reviews", Product_review_tests.tests);
       ("input rules", Input_rule_tests.tests);
     ]
