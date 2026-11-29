@@ -1,10 +1,9 @@
-pipeline analytics.spit
-root analytics_data
+pipeline: "analytics.spit"
+root: "analytics_data"
 inputs:
-    default: {@product}/{@entities}
-
-require [tenant, customer, day] where events count>=1
-require [tenant, customer] where customers count=1
-require [tenant, customer] where subscriptions count=1
-require [tenant, customer] where purchases count=1
-require [tenant, customer] where campaigns count=1
+    default: "{PRODUCT()}/{ENTITIES()}"
+require: GROUPS([tenant, customer, day], when: COUNT(events) >= 1)
+require: GROUPS([tenant, customer], when: COUNT(customers) == 1)
+require: GROUPS([tenant, customer], when: COUNT(subscriptions) == 1)
+require: GROUPS([tenant, customer], when: COUNT(purchases) == 1)
+require: GROUPS([tenant, customer], when: COUNT(campaigns) == 1)

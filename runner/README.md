@@ -58,7 +58,7 @@ Each option takes a comma-separated list, and can also be repeated, and both mea
 After a dimension's first value, each bare value belongs to that dimension until the next `DIM=VALUE`. For example, `--entity sub=01,02,ses=baseline` chooses either subject in the baseline session. Repeat `--entity` to match specific combinations, as in `--entity sub=01,ses=baseline --entity sub=02,ses=followup`.
 
 ```sh
-spit-bash plan examples/runnable/lines/lines.spitin --entity group=alpha,beta
+spit-bash plan examples/runnable/weather/v1_means/v1_means.spitin --entity site=dune,kelp
 ```
 
 Different options must all hold for the same output, so `--entity sub=01 --product clean` chooses the jobs that make `clean` for subject 01. A job with no `sub` dimension, such as one making a group template, is not chosen by `--entity sub=01`, but it runs if a chosen job needs it; a group average over every subject is not chosen, so it does not run. `plan` and `run` print how many jobs were chosen and how many more they need. A name that matches no output is an error that lists the names that would, so a misspelt dimension, value or product does not just choose nothing.
@@ -572,4 +572,4 @@ uv run --no-project --with-editable './runner[types]' python3 -m mypy --config-f
 
 The check targets Python 3.10 and requires exhaustive matches in the modules listed in `runner/pyproject.toml`. It also reads the types of imported runner modules, so annotations on their interfaces apply to the checked callers.
 
-The test fixture under `tests/fixtures/` is a DAG from SPIT's `command_demo` example, written without a root. `tests/test_examples.py` runs the [examples](../examples/runnable/README.md) in `examples/runnable`, which SPIT's own tests keep in step with its syntax, with a real `spit`: set `SPIT` to the binary built from the same checkout, or put it on `PATH`, or the tests are skipped. CI builds `spit` from each commit and runs them, so a change to SPIT's DAG format and the runner's change to read it are tested together. The repository's CI also runs Messie over the runner's folders.
+The test fixture under `tests/fixtures/` is a small sort-and-merge DAG written without a root. `tests/test_examples.py` runs the [examples](../examples/runnable/README.md) in `examples/runnable`, which SPIT's own tests keep in step with its syntax, with a real `spit`: set `SPIT` to the binary built from the same checkout, or put it on `PATH`, or the tests are skipped. CI builds `spit` from each commit and runs them, so a change to SPIT's DAG format and the runner's change to read it are tested together. The repository's CI also runs Messie over the runner's folders.

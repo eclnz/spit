@@ -34,66 +34,51 @@ git show <commit>^:<path>                                        # the plan as i
 
 Records and data that people rarely read, and that only a tool needs as files, are kept as zip archives rather than loose files, so they don't bloat the tree. Examples are a study round's reports and runs, and the harness's scenarios. Pack them with `usability/harness/archive.py pack <folder> <archive.zip>`: it sorts the entries and fixes their timestamps, so the same files always give the same archive. A script that needs the files unpacks them to a temporary folder. The loose files stay in the git history.
 
+## The compiler
+
+SPIT is an OCaml compiler. `Makefile` and `ocaml/build.sh` build a standalone native `_build/spit` and a bytecode `_build/bytecode/spit`. CI uses OCaml 5.3. The compiler uses the standard library and Unix; Python tooling and the runner have their own dependencies.
+
+- `ocaml/src/syntax/` reads source text, validates schemas and lowers declarations. `ocaml/language-spec.md` records D15's grammar and declaration contracts.
+- `ocaml/src/compile/` loads imports, expands operations carried out by steps, checks types, dimensions and review dependencies.
+- `ocaml/src/data.ml` owns the shared records, tables, symbols and ids. `ocaml/src/problem.ml` owns structured errors and their rendering.
+- `ocaml/src/plan/` discovers inputs, applies recipe rules and resolves concrete jobs.
+- `ocaml/src/bind/` assigns artifact paths and binds commands, checks and screens.
+- `ocaml/src/output/` writes JSON, provenance and review targets. `ocaml/src/driver.ml` composes the stages; `ocaml/bin/` handles the command line.
+- `ocaml/tests/` contains in-process plan cases and parser, compiler and CLI checks. Register a new case module in `ocaml/build.sh` and `ocaml/tests/plan_tests.ml`.
+
 ## Writing the code
 
-SPIT is a compiler: each stage turns data into other data, and the code is laid out around that data, not around objects that hide it. [The architecture map](docs/architecture.md) shows the stages and links to each one's page. These rules describe how the code is written now. A change that breaks one says why in its commit message.
+Lay out code around the data passing between stages. A stage is a function over explicit input and output records; temporary mutable worklists and indexes belong to that call. Keep state out of hidden objects and module globals.
 
-Some rules are checked, not only written down, and the checks before every commit run them:
+**Data and identity**
 
-- `Cargo.toml` forbids `unsafe`, and turns on clippy's `disallowed_types`. `clippy.toml` uses that to forbid the standard `HashMap` and `HashSet` with their default hasher, and `Rc`, `RefCell` and `Cell`.
-- `src/lib.rs` and `src/main.rs` deny `unwrap` outside tests.
-- `tests/architecture.rs` checks file length and the boundaries between steps.
-
-The Rust and Python test suites also enforce the source comment rules below.
-
-The five rules under [Performance](docs/architecture/performance.md) come first: one table with columns by id, text interned once, grouping by symbol keys, finding once and then looking up, and doing each piece of work once. The rules below are how the rest of the code keeps to them.
-
-**Data and the functions over it**
-
-- **Plain data, open fields.** A stage's input and output are structs and enums with public fields, such as `Pipeline`, `Job` and `ResolvedDag`. Add a method when it keeps an invariant that open fields can't, as `Artifacts` does with its columns. Don't add a getter or a builder for a field anyone may set.
-- **Enums and `match`, not traits.** A closed set of cases is an enum, and code that handles them matches on it, so the compiler finds every place a new case touches. The crate has one trait, `Out` in `src/json.rs`, which lets the JSON writer write either to a string or to a hasher. Don't add a trait with one implementation, and don't use `dyn` outside the command line, `src/main.rs` and `src/cli`, unless it saves code.
-- **Stages are functions.** A stage takes what it reads by reference and returns what it makes, as `resolve(&pipeline, &inventory)` does. It keeps no state between calls and holds no handle to an earlier stage.
-
-**Ownership and identity**
-
-- **One owner, and ids or borrows everywhere else.** A table owns its records. Anything else that needs a record holds its id (`ArtifactId`) or borrows it (`Artifact<'a>`). There is no `Rc`, `RefCell` or other shared mutable state, and clippy rejects them.
-- **Ids are newtypes over `u32`.** An id wraps a `u32` so that ids of different tables can't be mixed up, and it turns into an index only at the table (`ArtifactId::index`). A job's `JobId` is its number from 1, as reports and the `.spitdag` show it, not an index. Convert a length into an id with `u32::try_from(..).expect(..)`, and give the limit in the message, as in "fewer than 2^32 artifacts in a DAG".
-- **Copy a handle, not a record.** When a value has many holders, share it behind one pointer, as `EntityBinding` does with an `Arc`. Return a `Cow` when a stage usually passes its input through unchanged (`Pipeline::path_template_for`). A `.clone()` of a `String`, a `Vec` or a map inside a loop over artifacts or jobs is a bug unless the commit says why.
-- **Owned text is fine on cold paths.** Errors, diagnostics and the parser's output may hold `String`s. Box a large field of an error variant, as `ResolveError` does, so that `Result` stays small on the path that succeeds.
-
-**Collections and order**
-
-- **Lookups use `FxHashMap` and `FxHashSet`**, from `rustc-hash`. They are the standard `HashMap` and `HashSet` with the Fx hasher in place of the default SipHash, which clippy rejects for two reasons. SipHash resists keys chosen to collide, which SPIT, reading the user's own files, has no need of, and it is slower on the small keys SPIT hashes most: product numbers, symbols, and bindings with their hash kept. And it is seeded at random, so a map's order changes from run to run: if that order ever leaked into output, the output would differ between runs, while with Fx the mistake is the same every run and a stored output catches it.
-- **Output never depends on hash order.** Anything that reaches a file or the terminal is in a `BTreeMap`, a `BTreeSet` or a sorted `Vec`, or is sorted first. Given the same pipeline, inventory, root and version, the output is the same bytes every time (see `docs/architecture/binding.md`).
-- **Loops and worklists, not recursion, over data the user writes.** A pipeline may hold a chain of 100,000 steps, and recursing once per step overflows the stack (`compile/definitions.rs` has a test for this). Use an explicit stack or queue. Where recursion reads better, as in parsing nested types, cap the depth (`MAX_TYPE_DEPTH` in `src/types.rs`).
+- Prefer plain records with open fields and variants handled by exhaustive matches. Add abstraction only when it protects an invariant.
+- A table owns its records. Other data refers to them through the existing `Product_id`, `Artifact_id`, `Job_id` and `Symbol` wrappers. Convert an id to an index with its module's helper. Job numbers start at one.
+- Share immutable strings, arrays and records. Avoid copying collections inside loops over artifacts, jobs or steps. Intern repeated text through the symbol table and group by symbol keys.
+- Build an index once and use it. Bind metadata once per step when every job shares it. Avoid scanning source text or rebuilding lookup tables per job.
+- Use `Hashtbl` for lookup; sort anything emitted from it. Given the same inputs, root and version, output must be deterministic.
+- Use explicit stacks, queues or worklists for user-sized graphs and expansion chains. Cap nesting when recursive parsing is clearer.
 
 **Errors and invariants**
 
-- **Errors are data.** An error is an enum variant whose fields say what went wrong, and `Located<E>` says where. Rendering is separate, in each error's `Display` (`src/model/error.rs`) and in `src/diagnostics`, so that the same error can be printed as text or as JSON.
-- **Bad input never panics.** Outside tests, `unwrap` isn't used, and clippy rejects it. `expect` and `unreachable!` state an invariant the code already holds, and their message says what it is, as in `unreachable!("a product's template has its groups resolved")`. Anything a user's file can cause is an error.
-- **No `unsafe`.** The compiler rejects it.
+- Errors are `Problem.t` variants carried by `Data.error`, with source spans where available. Return `Result` for bad input and keep error rendering separate from stage decisions.
+- Exception-raising lookups and assertions must express an invariant already established by the code. User input must not cause an uncaught exception. State the invariant in any explicit exception message.
+- Keep unsafe runtime facilities and representation casts out of compiler code.
+- In plan tests, prefer typed `problem` or `parse` expectations. Match diagnostic words only for an explicitly tracked capability gap. Test the public behavior of a contract.
 
-**Source comments**
+**Source and module boundaries**
 
-- Rust source files in the compiler, tests, examples, and benchmarks are comment-free, including rustdoc comments. The same rule applies to a root Cargo build script.
-- Python files under `runner/src` and `runner/tests` are free of comments and docstrings. An executable script may start with a shebang.
-- Use names and types to express intent, tests to pin down invariants, and the owning documentation page for contracts. Record history and rationale for changes in commit messages.
+- OCaml compiler and test `.ml` files are comment-free. Python files under `runner/src` and `runner/tests` have no comments or docstrings; an executable script may start with a shebang. Names, types, tests and the owning documentation page explain contracts. Commit messages explain history.
+- Keep implementation `.ml` files at most 800 lines. Split modules by the data or contract they handle. Split large test catalogs by subject when working on them.
+- Syntax and shared data do not depend on drivers or output. Checking does not run discovery or jobs. Resolution does not execute gates. Binding supplies paths, arguments and potential gate targets; the runner decides runtime admission and execution.
+- Add a compiler dependency only with measured need, benchmark evidence and a statement of its output/format impact.
 
-**Source formatting**
+**Formatting**
 
-- Install the pinned Rust formatter with `rustup toolchain install 1.98.1 --profile minimal --component rustfmt`.
-- Enable automatic formatting in a checkout with `git config --worktree core.hooksPath .githooks`. The `post-commit` hook formats both languages after Git records the commit and leaves any fixes unstaged for review. It skips formatting if source files or formatter configuration have uncommitted changes.
-- Run the formatters manually with `rustup run 1.98.1 cargo fmt --all` and `uv run --locked --isolated --only-group format ruff format runner/src runner/tests`. If the hook leaves fixes, review and commit them before pushing.
-- CI runs both formatters in check mode. Change the pinned versions and reformat the affected source together.
-
-**Files and modules**
-
-- **A Rust file has at most 800 lines, tests included.** A longer file usually holds two subjects, which read better as two modules. Split it along the data it handles, as `src/paths` is split into the path it gives one product's artifacts (`product.rs`), path components (`components.rs`), the checks on declared rules (`rules.rs`) and paths bound to a DAG (`bind.rs`), not into arbitrary halves. `tests/architecture.rs` fails a longer file.
-
-**Dependencies and boundaries**
-
-- **Two crates, and a new one must earn its place.** SPIT depends on `mimalloc` and `rustc-hash`. It writes JSON by hand rather than with `serde_json`, which is 15% faster and needs five fewer crates (`1b4b141`). A new dependency needs `profiling/bench.py` numbers, and the output must stay byte-for-byte the same.
-- **The stages stay apart.** Don't make one stage use another beyond what [the boundaries](docs/architecture.md#boundaries) allow, which `tests/architecture.rs` enforces. Add to `lib.rs` only what a caller outside the crate needs.
+- Use ocamlformat 0.30.0, configured in `ocaml/.ocamlformat`, and the Ruff version pinned in `pyproject.toml` and `uv.lock`.
+- Run `make format` to format OCaml and Python, and `make check-format` to check them. `SPIT_OCAMLFORMAT` can select the pinned formatter executable.
+- Enable the optional checkout hook with `git config --worktree core.hooksPath .githooks`. It formats after recording a commit, leaves fixes unstaged, and skips when source or formatter configuration is already dirty. Review and commit its fixes before pushing.
+- Compiler builds treat the enabled OCaml warnings as errors. Runner tests enforce the Python comment and docstring policy.
 
 ## Writing documentation
 
@@ -114,14 +99,14 @@ This file holds the rules for agents.
 **Pages for people writing pipelines** teach the contract they can see: syntax, what a command prints or writes, and what a mistake reports and how to fix it.
 
 - Lead with a short example that runs, then show what it gives.
-- Explain no compiler internals: no Rust types, modules or stages.
+- Explain no compiler internals: no OCaml types, modules or internal stages.
 - Use a diagram only where an example can't show the point, such as how files pass between commands.
 
-**Pages for contributors** each describe one contract between components: the data that crosses a boundary, and what each side may rely on. A page is not one per Rust module.
+**Pages for contributors** each describe one contract between components: the data that crosses a boundary, and what each side may rely on. A page is not one per OCaml module.
 
 - Lead with a small Mermaid diagram of the data flowing through the component, with each box a real type.
 - Then give, briefly, in lists rather than tables (the site's theme doesn't wrap table cells, so a wide table scrolls sideways):
-  - **Data:** for each type in the diagram, what it holds that the diagram doesn't show, and the function that makes it, named as `Type::method` and linked to its file.
+  - **Data:** for each type in the diagram, what it holds that the diagram doesn't show, and the function that makes it, named as `Module.function` and linked to its file.
   - **Responsibilities:** what the component decides, and what it leaves to others.
   - **Invariants:** what always holds, one to a bullet, each with a link to the test that checks it. A property no test checks is not listed as an invariant.
   - **Failure:** what bad input gives.
@@ -141,108 +126,102 @@ This file holds the rules for agents.
 - A change to a contract (the data crossing a boundary, an invariant, failure behaviour) updates its architecture page and diagram.
 - A refactor that keeps both needs no documentation change, unless a page names a type, function or file it renamed or moved.
 
-**Checking documentation.** Before committing a change to a Markdown file:
+**Checking documentation.** Before committing Markdown changes:
 
-- Check every claim against the binary or the code, not against an earlier page or pull request.
-- Run every example the page shows. Name every type, function, file and test exactly, so a search finds it.
-  - `tests/docs_examples.rs` runs `spit check` on each `spit` block of the user pages, and fails one that does not check. A block that is not a whole file says what completes it in a comment before it, which readers do not see: `<!-- spit-doc: setup ... -->` puts its lines before the block, `recipe` does the same for a `.spitin`, `files` splits a block at its `# name.spit` lines, and `fragment` leaves a block unchecked. A `sh` block needs `run`, which runs it in a copy of `examples/` with `spit` and `cargo run --` running the built binary, or `fragment`. A `text` block that shows what a command prints may have `output`, which runs the command in the comment and requires each line of the block to be part of a line it printed, in order. `spitout` before a `text` block checks it as a `.spitout`. A `text` block that looks like SPIT code is checked like a `spit` block when it has `setup`, `recipe`, `files` or `fragment` before it, and fails without one: fence it `spit`, mark it, or mark it `plain` if it is not SPIT. In an `output` comment, `--- name = @previous` writes the block before as a file. Their format is at the top of the test, and the test checks that each marker is still needed.
-- Read the change for history. Words such as "now", "no longer", "used to", "was replaced", "previously" and "once it is merged" usually mark a sentence about the past or the future. Rewrite it to say what is. Leave issue and pull request references about a change to the commit message.
-- Check that its links and anchors resolve. GitHub's anchor for `## \`dag --partial\`` is `#dag---partial`.
-- For a change to `docs/` or `properdocs.yml`, build the site as CI does.
+- Verify claims against the current binary or source. Run complete examples in temporary datasets; supply the context for fragments. Check exact type, function, file and test names, and resolve links and anchors.
+- `examples/checks/check.py` validates the retained reference catalog and saved DAGs. It does not execute every fenced block in the guide. A strict site build checks site structure and links; it does not certify language examples.
+- Keep a code block's existing `spit-doc` context when it remains useful for supplying its inputs or completing a fragment.
+- Read for history: rewrite descriptions of what changed into the present contract. Keep change narratives in commits and pull requests.
+- For changes under `docs/` or to `properdocs.yml`, run:
 
   ```sh
-  uv run properdocs build --strict --site-dir /tmp/spit-site
+  uv run --locked --only-group docs properdocs build --strict --site-dir /tmp/spit-site
   ```
 
-- When a pull request changes documentation, say in it what could not be run or checked.
+- State in the pull request what could not be run or checked. Documentation migration to D15 and the OCaml implementation remains required for the compiler replacement.
 
-## The VS Code extension
+## The runner and saved DAG
 
-[spit-vscode](https://github.com/eclnz/spit-vscode) is SPIT's editor extension, and it must stay in step with SPIT. It runs `spit check <file> --json --stdin --hovers` and shows the diagnostics, path hints and hovers that output holds. Its grammar, `syntaxes/spit.tmLanguage.json`, colours SPIT's keywords, headers and placeholders itself, and its README lists them.
+`spit-bash`, in `runner/`, is a separate Python package. The compiler and runner share a release version; `VERSION` and `runner/pyproject.toml` own it.
 
-- **A change to what the extension reads needs a change in the extension.** That is anything in `check --json` or `--hovers`, any keyword, header, placeholder or other syntax, and the file kinds `check` takes. Make the extension's change as part of the same work, with the same branch name in both repositories. The extension's `extension.test.js` and `grammar.test.js` should cover it.
-- **Link the pull requests.** A spit-vscode pull request names the spit pull request it follows, as in "Follows eclnz/spit#42", and the spit pull request names the extension's. Merge the spit pull request first, since the extension needs a SPIT that has the change.
-- **Versions move together.** The extension shares SPIT's version (see [Versions](#conventions)), so every version bump updates the extension's `package.json` as well.
-
-## The local runner
-
-spit-bash, in `runner/`, runs a `.spitdag`'s jobs on one machine. It is a Python package with its own `pyproject.toml` and [README](runner/README.md), and it shares SPIT's version.
-
-- **The DAG is the only contract.** The runner reads the `.spitdag` and nothing else of SPIT's: it imports no compiler code, and its tests use SPIT only as the `spit` program and through `examples/runnable`. The compiler knows nothing of the runner. So another runner, such as one for a cluster, needs only `docs/spitdag.md`.
-- **A change to the DAG format changes the runner in the same pull request.** That is any field, argument part, ordering or meaning `docs/spitdag.md` gives, and above all a new `version`.
-- **CI tests them together.** It builds SPIT from the same commit and runs `examples/runnable` through the runner, so a format change without the runner's change fails the pull request.
-- **Checks before a commit that touches `runner/`.** From the repository's root, with SPIT built:
+- The saved DAG is the compiler/runner boundary. The runner imports no compiler implementation, and compiler tests invoke the runner as an executable. `docs/spitdag.md` owns the format.
+- A change to a DAG field, argument part, ordering, meaning or format version updates the runner and its tests in the same pull request. Preserve the runner's documented reading of released DAG and state versions; explain any compatibility removal.
+- Product reviews and evidence are planned as potential work. The runner handles evidence scheduling, verdict sheets and revisions. A compiler plan does not read the human verdicts or execute evidence jobs.
+- CI builds the compiler and exercises the retained weather references with the same revision's runner. Focused runner suites test individual execution and failure contracts.
+- Stored runner output is under `runner/tests/fixtures/output/`. Regenerate it only intentionally with `SPIT_BASH_BLESS=1`, then review the diff.
+- For a Slurm executor change, run the checks below locally, including the scale and cluster checks when available, and report what was unavailable:
 
   ```sh
-  SPIT=$PWD/target/debug/spit uv run --no-project --with-editable './runner[test]' \
+  uv run --no-project --with-editable './runner[test]' runner/tests/slurm-checks.sh
+  ```
+
+  Use `--no-cluster` when Docker is unavailable. CI runs the fast fake-Slurm tests and bounded state/fault checks, not the scale test or Docker cluster.
+
+## Checks before committing
+
+Run commands from the repository root and choose checks appropriate to the change. Reuse a completed check when the tested source has not changed; record the checked revision in the pull request.
+
+- **Formatting:** `make check-format`.
+- **Compiler code:** native and bytecode parser, plan, compiler and CLI suites, with the runner available:
+
+  ```sh
+  uv run --no-project --with-editable './runner[test]' sh -c \
+      'SPIT_BASH=$(command -v spit-bash) make test test-bytecode'
+  ```
+
+- **Runner code, DAG changes or compiler/runner integration:** build SPIT with `make`, then:
+
+  ```sh
+  SPIT=$PWD/_build/spit uv run --no-project --with-editable './runner[test]' \
       python3 -m unittest discover -s runner/tests
+  uv run --no-project --with-editable './runner[types]' \
+      python3 -m mypy --config-file runner/pyproject.toml
   ```
 
-  Its stored outputs are under `runner/tests/fixtures/output/`. Re-save them with `SPIT_BASH_BLESS=1`, then read the diff.
-- **Checks before a change to the Slurm executor merges.** GitHub runs the fast fake-Slurm tests, with the rest of the runner's, and the Slurm state model with its fault cases; the scale test and the Docker cluster take too long for it. For a change under `runner/src/spit_bash/slurm/`, run them locally, and say in the pull request what passed:
+- **Planning, binding, recipe or reference changes:** keep all six reference entry points and their reviewed graph expectations current:
 
   ```sh
-  uv run --no-project --with-editable './runner[test]' runner/tests/slurm-checks.sh   # --no-cluster without Docker
+  python3 examples/checks/check.py --binary _build/spit
   ```
 
-## Checks before every commit
+  Reference pipelines belong in `examples/`; small teaching snippets belong inline in the guide. Add a reference only when it contributes a distinct contract or substantial domain example.
+- **Documentation:** follow [Writing documentation](#writing-documentation). Prose-only commits need no compiler or runner test rerun.
+- **Repository layout:** `uv run --locked --only-group messie messie -af .`. Add to `ignore.messie` only when a tool requires a fixed name and location.
+- **Before merge:** run the complete native/bytecode, runner, reference, formatting, type, documentation and applicable Slurm checks on the merge revision.
 
-Each commit runs the checks that what it changes can affect. The full release suite runs once, on the revision that merges.
+**Performance checks**
 
-- **Every commit** is formatted, as [Source formatting](#writing-the-code) says.
-- **A commit that changes code** also builds, tests and runs clippy, in debug, which keeps clippy's rules on the patterns the project denies:
+Benchmark changes to code that runs per artifact, job, record or step, or changes data layout, copying, hashing, allocation or writing. Build the previous revision in an isolated checkout or source snapshot with its own build directory, then compare the native executables:
 
-  ```sh
-  cargo build
-  cargo test -q --no-fail-fast        # plain `cargo test` stops at the first failing test binary
-  cargo clippy --all-targets -q
-  ```
+```sh
+python3 profiling/bench.py pipeline --old /path/to/previous/spit
+python3 profiling/bench.py dataset --old /path/to/previous/spit
+```
 
-- **A commit that changes only prose**, such as Markdown, skips the Rust suite and runs the checks under [Checking documentation](#writing-documentation).
-- **A change that can alter planned work**, such as resolving, binding, discovery or a recipe rule, runs the usability answer keys, and expects `ok` for each:
+The default size is a regression check. A timing fails when it is over 1.3 times the baseline and more than 5 ms slower. Repeat a failed timing once; treat two failures as a regression. Fix it before committing, or explain the accepted cost and reason in the commit message. Record the result in the commit; a claimed speed-up includes before/after `dag` and `check` timings.
 
-  ```sh
-  usability/harness/rebuild_keys.sh
-  ```
+Compare planned output as well. The harness excludes provenance; other differences must be explained. An intentional format transition requires verifying every remaining field, rather than silently ignoring a general output mismatch.
 
-- **The revision that merges** passes the release suite, and the pull request names the commit it checked. Run it early, on the commit itself, for code that can behave differently in release mode, such as arithmetic that may overflow, which panics only in a debug build:
+## Current replacement scope
 
-  ```sh
-  cargo build --release
-  cargo test --release -q --no-fail-fast
-  cargo clippy --release --all-targets -q
-  ```
-
-- **Messie.** CI also checks the repository's folders with Messie:
-
-  ```sh
-  uv run messie -af .   # -a judges every folder, -f checks each folder fits its surroundings
-  ```
-
-  `ignore.messie` at the root leaves out the files Cargo, clippy and uv need there under fixed names, which Messie would otherwise judge as unrelated to the rest of the root. Add a file there only when a tool requires its name and place.
-
-- **Stored outputs.** They are under `tests/fixtures/outputs/`. Re-save them with `SPIT_BLESS=1 cargo test --test outputs`, then read `git diff tests/fixtures` before committing.
-- **Documentation.** A commit that changes a Markdown file runs the checks under [Checking documentation](#writing-documentation).
-- **Speed.** A change to performance-related code is benchmarked, whether or not it means to change speed. That is code that runs once per artifact, job, record or step, and any change to how data is laid out, copied, hashed, allocated or written: the model and its tables, parsing, resolving, binding, discovery, and the writers. Build the commit before in a worktree and run `profiling/bench.py pipeline` and `profiling/bench.py dataset` with `--old` set to it, as `profiling/README.md` shows, and check that output is byte-for-byte the same.
-  - **It is a regression check.** With `--old`, each command compares the two builds at one size of its workload, takes a few seconds, and exits with status 1 when a time is more than 1.3 times the old build's and more than 5 ms slower. Give more sizes only to see how a stage scales, such as when a change claims a speed-up.
-  - **Runs vary.** On a shared machine two runs of the same build can differ by 10% or more. When the check fails, run it again; a slowdown is a regression when it fails both times.
-  - **No regressions.** Fix a regression before committing. If it is the price of something worth more, the commit message says what and why.
-  - **The result goes in the commit message**: a line saying the check passed, or the times it flagged before and after. A change that claims a speed-up shows its `dag` and `check` columns before and after.
+- Documentation must describe D15, the OCaml implementation and the supported CLI. Check source and commands during the migration rather than copying assumptions from an older page.
+- Converting archived usability scenarios is excluded. Their old syntax is not an acceptance gate. Keep the archives as records unless the user requests other work on them.
+- Editor integration and companion-extension version coordination are excluded. Do not make a spit-vscode change or pull request a merge requirement for this work.
+- Keep the remaining compiler parity and test-port work explicit in the issue tracker. A known gap is recorded as such, not re-saved as a passing expectation.
 
 ## Conventions
 
-- **Branches.** Work merges into `dev`, which carries the current development version. `main` holds the latest release, and moves to `dev` only when `dev`'s CI is green. The same holds in spit-vscode: a pull request targets `dev`, never `main`, so that `main` only ever moves forward to `dev`. `dev` is the default branch here; in spit-vscode `main` is.
+- **Branches.** Work merges into `dev`, which carries the current development version. `main` holds the latest release, and moves to `dev` only when `dev`'s CI is green. Pull requests target `dev`.
 - **Options with several values.** Any option, in SPIT or the runner, that can take several values accepts a comma-separated list and can also be repeated, and both mean the same.
-- **Versions.** SPIT, its runner and spit-vscode share one version, `0.MINOR.PATCH`.
+- **Versions.** SPIT and its runner share one version, `0.MINOR.PATCH`.
   - Every pull request merged into `dev` advances the version from the current `dev`, regardless of the version on `main` or earlier bumps since a release. The unit is one pull request, not each intermediate commit. Coordinated pull requests for the same change in companion repositories share one bump.
-  - A breaking change raises `MINOR` and sets `PATCH` to 0. That is a change that makes something accepted by the current `dev` stop working or mean something else: syntax a pipeline or recipe uses, the `.spitdag` format, `check --json` or `--hovers`, a command's options or output that scripts read, or the runner's state. Each breaking pull request raises `MINOR`, even when an earlier one already did so.
+  - A breaking change raises `MINOR` and sets `PATCH` to 0. That is a change that makes something accepted by the current `dev` stop working or mean something else: syntax a pipeline or recipe uses, the `.spitdag` format, a command's options or output that scripts read, or the runner's state. Each breaking pull request raises `MINOR`, even when an earlier one already did so.
   - The runner reads every state version it has released, and rewrites an earlier file at the current version, so a state format change never makes a user rerun a dataset. A commit that drops a version says why. The version still moves as above.
   - Every compatible change raises `PATCH`, including fixes, additions, refactors, tests and documentation.
-  - `release/bump.py patch` (or `minor`, or an exact version) updates `Cargo.toml`, the root package's version in `Cargo.lock` and `runner/pyproject.toml` together, and with `--vscode ../spit-vscode` spit-vscode's `package.json` and `package-lock.json` too. Every bump updates spit-vscode as well, in a pull request there that names this one. Before merging, refresh the bump against the current `dev`; two separate pull requests cannot reuse a version because they started from the same base.
-- **Releases.** A release publishes the version already tested on `dev`, without another version bump. When `dev`'s CI is green, move `main` to `dev`, tag `main` with an annotated `v<version>` tag in each repository, and publish a GitHub release for the tag with short notes: what broke, then what was added and fixed. A release-only promotion is not another development change.
+  - `release/bump.py patch` (or `minor`, or an exact version) updates `VERSION` and `runner/pyproject.toml`. Refresh the bump against current `dev` before merging; two separate pull requests cannot reuse a version. Companion repositories are coordinated only when included in the user's scope.
+- **Releases.** A release publishes the version already tested on `dev`, without another version bump. When `dev`'s CI is green, move `main` to `dev`, tag `main` with an annotated `v<version>` tag for each repository included in the release, and publish a GitHub release for the tag with short notes: what broke, then what was added and fixed. A release-only promotion is not another development change.
 - **Language changes need not preserve old syntax during rapid development.** Choose one coherent way to express a concept. When a better design replaces a keyword, rule or file form, remove the old form rather than keeping an alias or deprecation path by default. Update the parser, diagnostics, examples, fixtures, stored outputs, user guide and companion tools in the same work, and explain the change to users. Preserve compatibility only when the change has a specific, documented reason to require it.
 - **Issues.** Bugs, feature requests and work left for later go in the GitHub issue tracker, one issue each, not in a report's or a plan's list of next steps. A report or commit that leaves work undone links its issues. A pull request names each issue it fixes with "Fixes #N". GitHub closes an issue only when the pull request merges into the default branch: here that is `dev`, so the issue closes on merge; in spit-vscode it is `main`, so close the issue by hand once the pull request merges into `dev`. A fix in a companion repository names the issue in full, as "Fixes eclnz/spit#N".
 - **Themes.** Open issues that change the same code or contracts are grouped under an issue labelled `tracking`, as its sub-issues; `gh issue list --label tracking` lists them, and the pinned one lists the themes. Before starting an issue, read its parent with `gh issue view`: it gives the order within the theme and what clashes with other themes, and a "blocked by" link marks an issue to finish first. Work on one theme at a time where the parent says themes clash. A new issue that belongs to a theme becomes its sub-issue.
 - **Commit messages.** The title is a plain sentence, such as "Replace skip with drop, which names the groups it removes". Then prose saying what was wrong and what changed, then the co-author and session trailers.
 - **No model names** in files pushed to the repository.
-- **New recipe rule keywords** go in `split_rules` in `tests/support/mod.rs` as well, which separates a test's recipe rules from its pipeline by keyword.

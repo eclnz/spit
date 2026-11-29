@@ -5,137 +5,175 @@
 # Supply lookup tables that match the SynthSeg parcellation labels.
 
 # Generated images default to .mif in a folder per stage. In each path,
-# {@stage} is the stage holding the step, such as preprocess/denoise;
-# {@product} is the product it assigns, such as denoised_dwi; and {@entities}
+# {STAGE()} is the stage holding the step, such as preprocess/denoise;
+# {PRODUCT()} is the product it assigns, such as denoised_dwi; and {ENTITIES()}
 # is the artifact's own dimension values, such as sub=01__ses=01__run=01.
 # An operation whose tool writes another format declares its extension, and
 # a stage whose files share one sets its own `ext:`.
-default entities: {@key}={@value} separated "__"
-default path: derivatives/{@stage}/{@product}/{@entities}
-default ext: .mif
+default entities: ENTITY_FORMAT(assignment: "=", separator: "__")
+default path: "derivatives/[{STAGE()}/]{PRODUCT()}/{ENTITIES()}"
+default ext: ".mif"
 
 # Each DWI run and reverse-PE b=0 travels with sidecars that share its file
 # name and differ only by extension. Where the files are is the dataset's to
 # say: each recipe gives each main source's complete path.
-source raw_dwi : MRI<DWI,Acquired> .nii.gz [sub, ses, run]
-source dwi_bvec : GradientDirections .bvec beside raw_dwi
-source dwi_bval : GradientAmplitudes .bval beside raw_dwi
-source dwi_json : AcquisitionMetadata .json beside raw_dwi
+source raw_dwi: FILE(MRI(DWI,Acquired), ext: ".nii.gz", dims: [sub, ses, run])
+source dwi_bvec: FILE(GradientDirections, ext: ".bvec")
+    path: "{DIR(raw_dwi)}/{STEM(raw_dwi)}"
+source dwi_bval: FILE(GradientAmplitudes, ext: ".bval")
+    path: "{DIR(raw_dwi)}/{STEM(raw_dwi)}"
+source dwi_json: FILE(AcquisitionMetadata, ext: ".json")
+    path: "{DIR(raw_dwi)}/{STEM(raw_dwi)}"
 
-source reverse_b0 : MRI<B0,Acquired> .nii.gz [sub, ses]
-source reverse_b0_json : AcquisitionMetadata .json beside reverse_b0
+source reverse_b0: FILE(MRI(B0,Acquired), ext: ".nii.gz", dims: [sub, ses])
+source reverse_b0_json: FILE(AcquisitionMetadata, ext: ".json")
+    path: "{DIR(reverse_b0)}/{STEM(reverse_b0)}"
 
-source t1w : MRI<T1w,Anatomical> [sub, ses]
-source source_lut : LookupTable
-source target_lut : LookupTable
+source t1w: FILE(MRI(T1w,Anatomical), ext: ".nii.gz", dims: [sub, ses])
+source source_lut: FILE(LookupTable, ext: ".txt")
+source target_lut: FILE(LookupTable, ext: ".txt")
 
 # Import each run with its sidecars, clean it, combine the runs into one
 # session, and correct motion, distortion, and bias.
+operation extract_b0: (mri: FILE(MRI(DWI,$S), ext: ".mif")) -> FILE(MRI(B0Series,$S))
+    command: dwiextract {mri} {output} -bzero
+
+operation mean_b0: (mri: FILE(MRI(B0Series,$S), ext: ".mif")) -> FILE(MRI(B0,$S))
+    command: mrmath {mri} mean {output} -axis 3
+
+operation import_dwi: (image: FILE(MRI(DWI,$Space), ext: ".nii.gz"), bvec: FILE(GradientDirections, ext: ".bvec"), bval: FILE(GradientAmplitudes, ext: ".bval"), metadata: FILE(AcquisitionMetadata, ext: ".json")) -> FILE(MRI(DWI,$Space))
+    command: mrconvert {image} {output} -fslgrad {bvec} {bval} -json_import {metadata}
+
+operation import_reverse_b0: (image: FILE(MRI(B0,Acquired), ext: ".nii.gz"), metadata: FILE(AcquisitionMetadata, ext: ".json")) -> FILE(MRI(B0,Acquired))
+    command: mrconvert {image} {output} -json_import {metadata}
+
+operation denoise: (mri: FILE(MRI(DWI,$S), ext: ".mif")) -> FILE(MRI(DWI,$S))
+    command: dwidenoise {mri} {output}
+
+operation remove_gibbs: (mri: FILE(MRI(DWI,$S), ext: ".mif")) -> FILE(MRI(DWI,$S))
+    command: mrdegibbs {mri} {output}
+
+operation concatenate_runs: (runs: MANY(FILE(MRI(DWI,$S), ext: ".mif"))) -> FILE(MRI(DWI,$S))
+    command: dwicat {runs} {output}
+
+operation combine_pe_pair: (forward: FILE(MRI(B0,$S), ext: ".mif"), reverse: FILE(MRI(B0,$S), ext: ".mif")) -> FILE(MRI(B0Pair,$S))
+    command: mrcat {forward} {reverse} {output} -axis 3
+
+operation preprocess_dwi: (dwi: FILE(MRI(DWI,Acquired), ext: ".mif"), pe_pair: FILE(MRI(B0Pair,Acquired), ext: ".mif")) -> FILE(MRI(DWI,Diffusion))
+    command: dwifslpreproc {dwi} {output} -rpe_header -se_epi {pe_pair} -align_seepi
+
+operation bias_correct: (mri: FILE(MRI(DWI,$S), ext: ".mif")) -> FILE(MRI(DWI,$S))
+    command: dwibiascorrect fsl {mri} {output}
+
+operation mrtransform: (moving: FILE(MRI($K,$S), ext: [".mif", ".nii.gz"]), transform: FILE(Transform($S,$T), ext: ".txt"), reference: FILE(MRI($N,$T), ext: ".mif")) -> FILE(MRI($K,$T))
+    command: mrtransform {moving} {output} -linear {transform} -template {reference} -interp linear
+
+operation parcellate_t1: (mri: FILE(MRI(T1w,$S), ext: ".nii.gz")) -> FILE(MRI(Parcellation,$S))
+    command: mri_synthseg --i {mri} --o {output} --parc
+
+operation convert_labels: (labels: FILE(MRI(Parcellation,$S), ext: ".nii.gz"), source_lut: FILE(LookupTable, ext: ".txt"), target_lut: FILE(LookupTable, ext: ".txt")) -> FILE(MRI(Parcellation,$S))
+    command: labelconvert {labels} {source_lut} {target_lut} {output}
+
+operation export_nifti: (mri: FILE(MRI($K,$S), ext: ".mif")) -> FILE(MRI($K,$S), ext: ".nii.gz")
+    command: mrconvert {mri} {output}
+
+operation flirt_register: (moving: FILE(MRI($M,$S), ext: ".nii.gz"), reference: FILE(MRI($N,$T), ext: ".nii.gz")) -> FILE(FSLTransform($S,$T), ext: ".mat")
+    command: flirt -in {moving} -ref {reference} -omat {output} -dof 6 -cost corratio
+
+operation convert_flirt: (matrix: FILE(FSLTransform($S,$T), ext: ".mat"), moving: FILE(MRI($M,$S), ext: ".nii.gz"), reference: FILE(MRI($N,$T), ext: ".nii.gz")) -> FILE(Transform($S,$T), ext: ".txt")
+    command: transformconvert {matrix} {moving} {reference} flirt_import {output}
+
+operation mrtransform_labels: (labels: FILE(MRI(Parcellation,$S), ext: ".nii.gz"), transform: FILE(Transform($S,$T), ext: ".txt"), reference: FILE(MRI($N,$T), ext: ".mif")) -> FILE(MRI(Parcellation,$T))
+    command: mrtransform {labels} {output} -linear {transform} -template {reference} -interp nearest
+
+operation make_5tt: (mri: FILE(MRI(T1w,$S), ext: ".nii.gz")) -> FILE(MRI(Tissue,$S))
+    command: 5ttgen fsl {mri} {output}
+
+operation make_gmwmi: (mri: FILE(MRI(Tissue,$S), ext: ".mif")) -> FILE(MRI(Mask,$S))
+    command: 5tt2gmwmi {mri} {output}
+
+operation estimate_responses: (mri: FILE(MRI(DWI,$S), ext: ".mif")) -> (wm: FILE(Response(WM), ext: ".txt"), gm: FILE(Response(GM), ext: ".txt"), csf: FILE(Response(CSF), ext: ".txt"))
+    command: dwi2response dhollander {mri} {wm} {gm} {csf}
+
+operation estimate_fods: (dwi: FILE(MRI(DWI,$S), ext: ".mif"), wm_response: FILE(Response(WM), ext: ".txt"), csf_response: FILE(Response(CSF), ext: ".txt")) -> (wm: FILE(MRI(FOD,$S)), csf: FILE(MRI(FOD,$S)))
+    command: dwi2fod msmt_csd {dwi} {wm_response} {wm} {csf_response} {csf}
+
+operation track_act: (fod: FILE(MRI(FOD,$S), ext: ".mif"), tissue: FILE(MRI(Tissue,$S), ext: ".mif"), seed: FILE(MRI(Mask,$S), ext: ".mif")) -> FILE(Tractogram($S), ext: ".tck")
+    command: tckgen {fod} {output} -act {tissue} -backtrack -seed_gmwmi {seed} -select 1000000
+
+operation weight_streamlines: (tracks: FILE(Tractogram($S), ext: ".tck"), fod: FILE(MRI(FOD,$S), ext: ".mif"), tissue: FILE(MRI(Tissue,$S), ext: ".mif")) -> FILE(StreamlineWeights, ext: ".txt")
+    command: tcksift2 {tracks} {fod} {output} -act {tissue}
+
+operation build_connectome: (tracks: FILE(Tractogram($S), ext: ".tck"), nodes: FILE(MRI(Parcellation,$S), ext: ".mif"), weights: FILE(StreamlineWeights, ext: ".txt")) -> FILE(Connectome, ext: ".csv")
+    command: tck2connectome {tracks} {nodes} {output} -tck_weights_in {weights}
+
 stage preprocess:
     # Extract b=0 volumes, then average them. Both operations can be reused after
     # motion and distortion correction to make a corrected registration target.
-    operation extract_b0(mri: MRI<DWI,S>) -> MRI<B0Series,S>
-    command extract_b0: dwiextract {mri} {@output} -bzero
-    operation mean_b0(mri: MRI<B0Series,S>) -> MRI<B0,S>
-    command mean_b0: mrmath {mri} mean {@output} -axis 3
 
     stage import:
         # Import gradients and phase-encoding metadata with their matching NIfTI.
-        operation import_dwi(image: MRI<DWI,$Space>, bvec: GradientDirections, bval: GradientAmplitudes, metadata: AcquisitionMetadata) -> MRI<DWI,$Space>
-        command import_dwi: mrconvert {image} {@output} -fslgrad {bvec} {bval} -json_import {metadata}
-        dwi_mif = import_dwi(raw_dwi, dwi_bvec, dwi_bval, dwi_json)
+        product dwi_mif: import_dwi(raw_dwi, dwi_bvec, dwi_bval, dwi_json)
 
-        operation import_reverse_b0(image: MRI<B0,Acquired>, metadata: AcquisitionMetadata) -> MRI<B0,Acquired>
-        command import_reverse_b0: mrconvert {image} {@output} -json_import {metadata}
-        reverse_b0_mif = import_reverse_b0(reverse_b0, reverse_b0_json)
+        product reverse_b0_mif: import_reverse_b0(reverse_b0, reverse_b0_json)
 
     stage denoise:
-        operation denoise(mri: MRI<DWI,S>) -> MRI<DWI,S>
-        command denoise: dwidenoise {mri} {@output}
-        denoised_dwi = denoise(dwi_mif)
+        product denoised_dwi: denoise(dwi_mif)
 
-        operation remove_gibbs(mri: MRI<DWI,S>) -> MRI<DWI,S>
-        command remove_gibbs: mrdegibbs {mri} {@output}
-        degibbsed_dwi = remove_gibbs(denoised_dwi)
+        product degibbsed_dwi: remove_gibbs(denoised_dwi)
 
     stage combine:
         # Consume run to make one session DWI for subsequent motion correction.
-        operation concatenate_runs(runs: many MRI<DWI,S>) -> MRI<DWI,S>
-        command concatenate_runs: dwicat {runs} {@output}
-        session_dwi = concatenate_runs(degibbsed_dwi @vary(run))
+        product session_dwi: concatenate_runs(degibbsed_dwi[vary: [run]])
 
-        forward_b0_series = extract_b0(session_dwi)
+        product forward_b0_series: extract_b0(session_dwi)
 
-        forward_b0 = mean_b0(forward_b0_series)
+        product forward_b0: mean_b0(forward_b0_series)
 
-        operation combine_pe_pair(forward: MRI<B0,S>, reverse: MRI<B0,S>) -> MRI<B0Pair,S>
-        command combine_pe_pair: mrcat {forward} {reverse} {@output} -axis 3
-        se_epi_pair = combine_pe_pair(forward_b0, reverse_b0_mif)
+        product se_epi_pair: combine_pe_pair(forward_b0, reverse_b0_mif)
 
     stage correct:
         # -rpe_header uses the phase-encoding metadata rather than fixed subject names
         # or acquisition parameters; the paired b=0 headers must be valid.
-        operation preprocess_dwi(dwi: MRI<DWI,Acquired>, pe_pair: MRI<B0Pair,Acquired>) -> MRI<DWI,Diffusion>
-        command preprocess_dwi: dwifslpreproc {dwi} {@output} -rpe_header -se_epi {pe_pair} -align_seepi
-        preprocessed_dwi = preprocess_dwi(session_dwi, se_epi_pair)
+        product preprocessed_dwi: preprocess_dwi(session_dwi, se_epi_pair)
 
-        operation bias_correct(mri: MRI<DWI,S>) -> MRI<DWI,S>
-        command bias_correct: dwibiascorrect fsl {mri} {@output}
-        corrected_dwi = bias_correct(preprocessed_dwi)
-        session_b0_series = extract_b0(corrected_dwi)
-        session_b0 = mean_b0(session_b0_series)
+        product corrected_dwi: bias_correct(preprocessed_dwi)
+        product session_b0_series: extract_b0(corrected_dwi)
+        product session_b0: mean_b0(session_b0_series)
 
 # Parcellate and segment the T1w, and align both with the corrected DWI.
 stage anatomy:
     # The reference image determines the target voxel grid. Continuous images
     # use linear interpolation; label images use nearest-neighbor interpolation.
-    operation mrtransform(moving: MRI<K,S>, transform: Transform<S,T>, reference: MRI<N,T>) -> MRI<K,T>
-    command mrtransform: mrtransform {moving} {@output} -linear {transform} -template {reference} -interp linear
 
     stage parcellation:
         # SynthSeg writes NIfTI, so the remapped labels stay NIfTI too.
-        default ext: .nii.gz
+        default ext: ".nii.gz"
 
         # Generate a parcellation in native T1 space, then remap its integer labels.
-        operation parcellate_t1(mri: MRI<T1w,S>) -> MRI<Parcellation,S>
-        command parcellate_t1: mri_synthseg --i {mri} --o {@output} --parc
-        parcellation_t1 = parcellate_t1(t1w)
+        product parcellation_t1: parcellate_t1(t1w)
 
-        operation convert_labels(labels: MRI<Parcellation,S>, source_lut: LookupTable, target_lut: LookupTable) -> MRI<Parcellation,S>
-        command convert_labels: labelconvert {labels} {source_lut} {target_lut} {@output}
-        nodes_t1 = convert_labels(parcellation_t1, source_lut, target_lut)
+        product nodes_t1: convert_labels(parcellation_t1, source_lut, target_lut)
 
     stage registration:
         # FLIRT handles the T1/b=0 contrast difference. Its matrix is converted to
         # MRtrix coordinates using the same moving and reference images.
-        operation export_nifti(mri: MRI<K,S>) -> MRI<K,S> .nii.gz
-        command export_nifti: mrconvert {mri} {@output}
-        session_b0_nifti = export_nifti(session_b0)
+        product session_b0_nifti: export_nifti(session_b0)
 
-        operation flirt_register(moving: MRI<M,S>, reference: MRI<N,T>) -> FSLTransform<S,T> .mat
-        command flirt_register: flirt -in {moving} -ref {reference} -omat {@output} -dof 6 -cost corratio
-        t1_to_dwi_flirt = flirt_register(t1w, session_b0_nifti)
+        product t1_to_dwi_flirt: flirt_register(t1w, session_b0_nifti)
 
-        operation convert_flirt(matrix: FSLTransform<S,T>, moving: MRI<M,S>, reference: MRI<N,T>) -> Transform<S,T> .txt
-        command convert_flirt: transformconvert {matrix} {moving} {reference} flirt_import {@output}
-        t1_to_dwi = convert_flirt(t1_to_dwi_flirt, t1w, session_b0_nifti)
+        product t1_to_dwi: convert_flirt(t1_to_dwi_flirt, t1w, session_b0_nifti)
 
-        t1w_dwi = mrtransform(t1w, t1_to_dwi, session_b0)
+        product t1w_dwi: mrtransform(t1w, t1_to_dwi, session_b0)
 
-        operation mrtransform_labels(labels: MRI<Parcellation,S>, transform: Transform<S,T>, reference: MRI<N,T>) -> MRI<Parcellation,T>
-        command mrtransform_labels: mrtransform {labels} {@output} -linear {transform} -template {reference} -interp nearest
-        nodes_dwi = mrtransform_labels(nodes_t1, t1_to_dwi, session_b0)
+        product nodes_dwi: mrtransform_labels(nodes_t1, t1_to_dwi, session_b0)
 
     stage tissue:
         # Make the 5TT in native T1 space before resampling into diffusion space.
-        operation make_5tt(mri: MRI<T1w,S>) -> MRI<Tissue,S>
-        command make_5tt: 5ttgen fsl {mri} {@output}
-        five_tt_t1 = make_5tt(t1w)
-        five_tt = mrtransform(five_tt_t1, t1_to_dwi, session_b0)
+        product five_tt_t1: make_5tt(t1w)
+        product five_tt: mrtransform(five_tt_t1, t1_to_dwi, session_b0)
 
-        operation make_gmwmi(mri: MRI<Tissue,S>) -> MRI<Mask,S>
-        command make_gmwmi: 5tt2gmwmi {mri} {@output}
-        gmwmi = make_gmwmi(five_tt)
+        product gmwmi: make_gmwmi(five_tt)
 
 # Fit FODs, track with anatomical constraints, and build the connectome.
 stage tractography:
@@ -143,25 +181,15 @@ stage tractography:
     # fits white matter and CSF FODs, as suits single-shell data. Each job owns
     # every product it writes, and each output has its own path and placeholder.
     stage responses:
-        operation estimate_responses(mri: MRI<DWI,S>) -> (wm: Response<WM> .txt, gm: Response<GM> .txt, csf: Response<CSF> .txt)
-        command estimate_responses: dwi2response dhollander {mri} {wm} {gm} {csf}
-        wm_response, gm_response, csf_response = estimate_responses(corrected_dwi)
+        product wm_response, gm_response, csf_response: estimate_responses(corrected_dwi)
 
     stage fods:
-        operation estimate_fods(dwi: MRI<DWI,S>, wm_response: Response<WM>, csf_response: Response<CSF>) -> (wm: MRI<FOD,S>, csf: MRI<FOD,S>)
-        command estimate_fods: dwi2fod msmt_csd {dwi} {wm_response} {wm} {csf_response} {csf}
-        wm_fod, csf_fod = estimate_fods(corrected_dwi, wm_response, csf_response)
+        product wm_fod, csf_fod: estimate_fods(corrected_dwi, wm_response, csf_response)
 
     stage tracking:
-        operation track_act(fod: MRI<FOD,S>, tissue: MRI<Tissue,S>, seed: MRI<Mask,S>) -> Tractogram<S> .tck
-        command track_act: tckgen {fod} {@output} -act {tissue} -backtrack -seed_gmwmi {seed} -select 1000000
-        act_tracks = track_act(wm_fod, five_tt, gmwmi)
+        product act_tracks: track_act(wm_fod, five_tt, gmwmi)
 
-        operation weight_streamlines(tracks: Tractogram<S>, fod: MRI<FOD,S>, tissue: MRI<Tissue,S>) -> StreamlineWeights .txt
-        command weight_streamlines: tcksift2 {tracks} {fod} {@output} -act {tissue}
-        sift2_weights = weight_streamlines(act_tracks, wm_fod, five_tt)
+        product sift2_weights: weight_streamlines(act_tracks, wm_fod, five_tt)
 
     stage connectome:
-        operation build_connectome(tracks: Tractogram<S>, nodes: MRI<Parcellation,S>, weights: StreamlineWeights) -> Connectome .csv
-        command build_connectome: tck2connectome {tracks} {nodes} {@output} -tck_weights_in {weights}
-        weighted_connectome = build_connectome(act_tracks, nodes_dwi, sift2_weights)
+        product weighted_connectome: build_connectome(act_tracks, nodes_dwi, sift2_weights)

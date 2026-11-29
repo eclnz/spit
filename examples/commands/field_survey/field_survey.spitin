@@ -1,6 +1,0 @@
-pipeline field_survey.spit
-root field_survey_data
-
-require [site, visit] where raw_photo count>=2
-require [site, visit] where flat_field count=1
-require [site, visit] where ground_map count=1

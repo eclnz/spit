@@ -31,7 +31,6 @@ nav:
       - Runs: guide/runs.md
       - The weather family: guide/weather.md
       - Troubleshooting: guide/troubleshooting.md
-      - The editor: guide/editor.md
       - Glossary and cheat sheet: guide/glossary.md
   - Reference:
       - Command line: cli.md

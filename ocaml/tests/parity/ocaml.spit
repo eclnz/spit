@@ -1,0 +1,13 @@
+output: "results"
+source raw: FILE(Mean, ext: ".csv", dims: [subject, run])
+    path: "{subject}/{run}"
+default entities: ENTITY_FORMAT(assignment: "=", separator: "_")
+default path: "{PRODUCT()}[/{ENTITIES()}]"
+default ext: ".txt"
+operation copy: (input: FILE(Mean, ext: ".csv")) -> FILE(Mean)
+    cores: 2
+    command: cp {input} {output}
+product copied: copy(raw)
+operation merge: (input: MANY(FILE(Mean, ext: ".txt"), min: 2)) -> FILE(Mean)
+    command: cat {input} > {output}
+product aggregate: merge(copied[vary: [run]])

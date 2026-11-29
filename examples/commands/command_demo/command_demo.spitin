@@ -1,3 +1,0 @@
-pipeline command_demo.spit
-
-require [group] where shard count>=1

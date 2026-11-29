@@ -68,23 +68,22 @@ Run the same `uv tool install` with `--reinstall` to update the runner. Without 
 python3 -m pip install "git+https://github.com/eclnz/spit@dev#subdirectory=runner"
 ```
 
-Then plan and run a small pipeline from this repository, which needs only `sort`:
+Then plan and run a small pipeline from this repository, which computes weather means with `awk`:
 
 <!-- spit-doc: fragment -->
 
 ```sh
 git clone https://github.com/eclnz/spit && cd spit
-spit dag examples/runnable/lines/lines.spitin --counts
-spit-bash run examples/runnable/lines/lines.spitin -j 3
+spit dag examples/runnable/weather/v1_means/v1_means.spitin -o weather.spitdag
+spit-bash run weather.spitdag -j 2
 ```
 
-The [VS Code extension](https://github.com/eclnz/spit-vscode) shows errors as you type, and hovers show a product’s type, dimensions and output path. See [the editor](docs/guide/editor.md).
 
 ## Documentation
 
 - [First run](docs/guide/first-run.md) installs SPIT and runs a pipeline, and [a weather network](docs/guide/walkthrough.md) reads a real analysis from data to figure.
 - The guide goes on with [artifacts](docs/guide/artifacts.md), [operations](docs/guide/operations.md), [pipelines](docs/guide/pipelines.md), [datasets](docs/guide/datasets.md), [plans](docs/guide/plans.md) and [runs](docs/guide/runs.md), and has a page of [troubleshooting](docs/guide/troubleshooting.md).
-- [The weather family](docs/guide/weather.md) is four runnable versions of one analysis that together use every feature of the language.
+- [The weather family](docs/guide/weather.md) is four runnable reference versions of one analysis.
 - [The command line](docs/cli.md) and [the DAG format](docs/spitdag.md) give each command's flags and the plan's fields.
 - [spit-showcase](https://github.com/eclnz/spit-showcase) has analyses on public data: spoken digits, MRI, SARS-CoV-2 variant calling, elevation tiles and scikit-learn models.
 

@@ -1,7 +1,6 @@
-# This should fail: the second input uses AccountKey, but the join requires
-# both relations to share the same key variable K.
-source events : Relation<Event,CustomerKey> [tenant, customer, event]
-source accounts : Relation<Account,AccountKey> [tenant]
-
-operation join(events: Relation<Event,K>, accounts: Relation<Account,K>) -> Relation<Joined,K>
-joined = join(events, accounts)
+source events: FILE(Relation(Event, CustomerKey), ext: "", dims: [tenant, customer, event])
+source accounts: FILE(Relation(Account, AccountKey), ext: "", dims: [tenant])
+operation join: (events: FILE(Relation(Event, $Key), ext: ""), accounts: FILE(Relation(Account, $Key), ext: "")) -> FILE(Relation(Joined, $Key), ext: "")
+    command: join-relations {events} {accounts} {output}
+product joined: join(events, accounts)
+    path: "joined/{tenant}/{customer}/{event}"

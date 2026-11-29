@@ -1,35 +1,33 @@
-# Analytics example: a keyed relation pipeline with several joins and rollups.
-# Product names describe query stages. Relation<...,CustomerKey> records the
-# join key; repeated K variables in operation signatures enforce compatibility.
-default entities: {@key}={@value} separated "__"
-default path: out/{@product}/{@entities}
-
-source events : Relation<Event,CustomerKey> [tenant, customer, day, event]
-source customers : Relation<Customer,CustomerKey> [tenant, customer]
-source subscriptions : Relation<Subscription,CustomerKey> [tenant, customer]
-source purchases : Relation<Purchase,CustomerKey> [tenant, customer]
-source campaigns : Relation<Campaign,CustomerKey> [tenant, customer]
-
-operation clean(events: Relation<Event,K>) -> Relation<Event,K>
-clean_events = clean(events)
-
-operation join_customers(events: Relation<Event,K>, customers: Relation<Customer,K>) -> Relation<CustomerEvent,K>
-customer_events = join_customers(clean_events, customers)
-
-operation join_subscriptions(events: Relation<CustomerEvent,K>, subscriptions: Relation<Subscription,K>) -> Relation<SubscribedEvent,K>
-subscribed_events = join_subscriptions(customer_events, subscriptions)
-
-operation join_purchases(events: Relation<SubscribedEvent,K>, purchases: Relation<Purchase,K>) -> Relation<PurchasedEvent,K>
-purchased_events = join_purchases(subscribed_events, purchases)
-
-operation join_campaigns(events: Relation<PurchasedEvent,K>, campaigns: Relation<Campaign,K>) -> Relation<AttributedEvent,K>
-attributed_events = join_campaigns(purchased_events, campaigns)
-
-operation aggregate_day(events: many Relation<AttributedEvent,K>) -> Relation<CustomerDayMetric,K>
-daily_metrics = aggregate_day(attributed_events @vary(event))
-
-operation aggregate_customer(days: many Relation<CustomerDayMetric,K>) -> Relation<CustomerMetric,K>
-customer_metrics = aggregate_customer(daily_metrics @vary(day))
-
-operation aggregate_tenant(customers: many Relation<CustomerMetric,CustomerKey>) -> Relation<TenantMetric,TenantKey>
-tenant_metrics = aggregate_tenant(customer_metrics @vary(customer))
+# Compile-only keyed relations: the command names illustrate the data contracts.
+default entities: ENTITY_FORMAT(assignment: "=", separator: "__")
+default path: "out/{PRODUCT()}/{ENTITIES()}"
+default ext: ""
+source events: FILE(Relation(Event,CustomerKey), ext: "", dims: [tenant, customer, day, event])
+source customers: FILE(Relation(Customer,CustomerKey), ext: "", dims: [tenant, customer])
+source subscriptions: FILE(Relation(Subscription,CustomerKey), ext: "", dims: [tenant, customer])
+source purchases: FILE(Relation(Purchase,CustomerKey), ext: "", dims: [tenant, customer])
+source campaigns: FILE(Relation(Campaign,CustomerKey), ext: "", dims: [tenant, customer])
+operation clean: (events: FILE(Relation(Event,$K), ext: "")) -> FILE(Relation(Event,$K))
+    command: clean {events} {output}
+product clean_events: clean(events)
+operation join_customers: (events: FILE(Relation(Event,$K), ext: ""), customers: FILE(Relation(Customer,$K), ext: "")) -> FILE(Relation(CustomerEvent,$K))
+    command: join-customers {events} {customers} {output}
+product customer_events: join_customers(clean_events, customers)
+operation join_subscriptions: (events: FILE(Relation(CustomerEvent,$K), ext: ""), subscriptions: FILE(Relation(Subscription,$K), ext: "")) -> FILE(Relation(SubscribedEvent,$K))
+    command: join-subscriptions {events} {subscriptions} {output}
+product subscribed_events: join_subscriptions(customer_events, subscriptions)
+operation join_purchases: (events: FILE(Relation(SubscribedEvent,$K), ext: ""), purchases: FILE(Relation(Purchase,$K), ext: "")) -> FILE(Relation(PurchasedEvent,$K))
+    command: join-purchases {events} {purchases} {output}
+product purchased_events: join_purchases(subscribed_events, purchases)
+operation join_campaigns: (events: FILE(Relation(PurchasedEvent,$K), ext: ""), campaigns: FILE(Relation(Campaign,$K), ext: "")) -> FILE(Relation(AttributedEvent,$K))
+    command: join-campaigns {events} {campaigns} {output}
+product attributed_events: join_campaigns(purchased_events, campaigns)
+operation aggregate_day: (events: MANY(FILE(Relation(AttributedEvent,$K), ext: ""))) -> FILE(Relation(CustomerDayMetric,$K))
+    command: aggregate-day {events} {output}
+product daily_metrics: aggregate_day(attributed_events[vary: [event]])
+operation aggregate_customer: (days: MANY(FILE(Relation(CustomerDayMetric,$K), ext: ""))) -> FILE(Relation(CustomerMetric,$K))
+    command: aggregate-customer {days} {output}
+product customer_metrics: aggregate_customer(daily_metrics[vary: [day]])
+operation aggregate_tenant: (customers: MANY(FILE(Relation(CustomerMetric,CustomerKey), ext: ""))) -> FILE(Relation(TenantMetric,TenantKey))
+    command: aggregate-tenant {customers} {output}
+product tenant_metrics: aggregate_tenant(customer_metrics[vary: [customer]])

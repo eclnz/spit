@@ -1,5 +1,0 @@
-pipeline selectors.spit
-root selectors_data
-
-require [station] where reading has day=1,2
-require [station] where policy count=1

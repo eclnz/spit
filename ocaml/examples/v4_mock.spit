@@ -1,0 +1,43 @@
+# Prototype weather example 4.
+use stats: "stats_mock.spit"
+review: looked_at
+screen positive_count:
+    command: grep -Eq '^[1-9][0-9]*$' {ARTIFACT()}
+
+dimensions: [region, site, day, alert]
+
+source reading: FILE(Readings, ext: ".csv", dims: [region, site, day])
+source calibration: FILE(Offset, ext: ".txt", dims: [region, site])
+source alert: FILE(Alert, ext: ".csv", dims: [alert])
+
+default entities: ENTITY_FORMAT(assignment: "=", separator: "_")
+default path: "{PRODUCT()}[/{ENTITIES()}]"
+default ext: ".txt"
+default check: [stats.nonempty]
+default review: [looked_at]
+
+operation clean: (
+    days: MANY(FILE(Readings, ext: ".csv"), min: 2),
+    offset: FILE(Offset, ext: ".txt"),
+) -> FILE(Readings, ext: ".csv", review: [looked_at])
+    verify: test -s {offset}
+    command:
+        awk -F, -v site={site} -v off={SCALAR(offset)} \
+        'FNR > 1 { split(FILENAME, p, "/"); d = p[length(p)]; sub(/[.]csv$/, "", d); printf "%s,%s,%s,%.1f\n", site, d, $1, $2 - off }' \
+        {days} > {output}
+
+operation tally: (
+    series: FILE(Readings, ext: ".csv"),
+    alert: FILE(Alert, ext: ".csv"),
+) -> FILE(Count, ext: ".txt", screen: [positive_count])
+    command:
+        awk -F, \
+        'NR == FNR { mode = $1; limit = $2; next } FNR > 1 && (mode == "below" && $4 < limit || mode == "above" && $4 > limit) { n += 1 } END { print n + 0 }' \
+        {alert} {series} > {output}
+
+operation total: (counts: MANY(FILE(Count, ext: ".txt"))) -> FILE(Count, ext: ".txt", review: [!looked_at])
+    command: awk '{ s += $1 } END { print s }' {counts} > {output}
+
+product cleaned: clean(reading[vary: [day]], calibration)
+product alert_days: tally(cleaned, alert[each: [alert]])
+product region_total: total(alert_days[vary: [site]])
