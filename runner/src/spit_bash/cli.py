@@ -67,7 +67,8 @@ HELP = {
     Action.ADOPT: "record jobs whose files already exist as current, without running them",
     Action.ACCEPT_TOOLS: "take the tools as they are now as those current jobs ran with, so a tool's upgrade\n"
     "or a new tool reruns no job that has not changed otherwise",
-    Action.LOG: "list each chosen job's logs, from every run that kept one, newest first",
+    Action.LOG: "list paths to each chosen job's saved logs, newest first, relative to the current directory;\n"
+    "mark the run that made its current outputs; open a listed file with less or tail to read its output",
     Action.PRUNE: "remove all but the newest run folders, keeping the log of each job whose current outputs a run made",
     Action.RESTORE: "put back the outputs a run replaced, with the records they had; the outputs there now are kept\n"
     "in a new run folder, so a restore can be undone the same way",
@@ -78,8 +79,9 @@ HELP = {
     "spit-bash, and that Slurm accepts the profile's requests; a failed check stops later runs",
     Action.RELEASE: "list the Slurm reservations the runner cannot verify, which keep a run from submitting,\n"
     "and with --yes release them, deleting each one's batch so a task that starts later writes nothing",
-    Action.STATUS: "say what the runner's folder holds and what needs your attention: Slurm reservations,\n"
-    "the state, the last run, kept copies and leftovers; reads and changes nothing, and works\n"
+    Action.STATUS: "say what the runner's folder holds and what needs your attention:\n"
+    "the state, the last run, kept copies and leftovers; add --executor slurm for Slurm status;\n"
+    "reads and changes nothing, and works\n"
     "without a DAG; exits 1 when something needs attention",
 }
 
@@ -105,7 +107,7 @@ def _parser() -> argparse.ArgumentParser:
         version=str(DAG_VERSION),
         help="print the latest .spitdag format version the runner reads and exit",
     )
-    subcommands = parser.add_subparsers(required=True)
+    subcommands = parser.add_subparsers(required=True, metavar="{" + ",".join(action.value for action in Action) + "}")
     for action in Action:
         command = subcommands.add_parser(
             action.value, help=HELP[action], description=HELP[action], formatter_class=argparse.RawTextHelpFormatter
@@ -152,7 +154,9 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument(
             "--partial",
             action="store_true",
-            help="do what can be done: pass --partial to `spit dag`, which leaves out jobs it cannot\n"
+            help="inspect the partial DAG from `spit dag --partial`, leaving out jobs it cannot complete"
+            if action is Action.EXPLAIN
+            else "do what can be done: pass --partial to `spit dag`, which leaves out jobs it cannot\n"
             "complete, and with `run`, run the jobs that are not blocked (default: run nothing\n"
             "while any job is blocked)",
         )
@@ -199,7 +203,13 @@ def _parser() -> argparse.ArgumentParser:
             help=f"the runner's folder, which holds its state and job logs (default: {DEFAULT.folder})",
         )
         if action in PLANS:
-            command.add_argument("--force", action="store_true", help="rerun selected command jobs even if current")
+            command.add_argument(
+                "--force",
+                action="store_true",
+                help="explain as if selected command jobs were forced to rerun"
+                if action is Action.EXPLAIN
+                else "rerun selected command jobs even if current",
+            )
         if action in PLANS:
             command.add_argument(
                 "--compare",
@@ -214,11 +224,25 @@ def _parser() -> argparse.ArgumentParser:
             command.add_argument(
                 "--move-files",
                 action="store_true",
-                help="move outputs the state records at other paths to the paths the pipeline now gives,\n"
+                help="explain a plan that would move recorded outputs to their current paths instead of rerunning;\n"
+                "no files are moved"
+                if action is Action.EXPLAIN
+                else "move outputs the state records at other paths to the paths the pipeline now gives,\n"
                 "instead of rerunning their jobs, which `plan` lists as `place`. A tool that writes\n"
                 "its own paths into its output is not rerun, so use this only if yours do not",
             )
         if action is Action.STATUS:
+            command.add_argument(
+                "--executor", choices=["local", "slurm"], default="local", help="include Slurm status only with slurm"
+            )
+            command.add_argument(
+                "-n",
+                "--limit",
+                type=int,
+                default=5,
+                metavar="N",
+                help="how many newest replacement runs to show (default: 5)",
+            )
             command.add_argument(
                 "--profile", metavar="FILE", help="the Slurm profile whose site check to report, as `run` takes it"
             )
@@ -247,13 +271,18 @@ def _parser() -> argparse.ArgumentParser:
                 "--executor",
                 choices=["local", "slurm"],
                 default="local",
-                help="what runs the jobs: local, on this machine (default); slurm, as Slurm jobs\n"
+                help="inspect a plan for local execution (default) or Slurm; Slurm reservations are reconciled\n"
+                "for inspection without submitting jobs"
+                if action is Action.EXPLAIN
+                else "what runs the jobs: local, on this machine (default); slurm, as Slurm jobs\n"
                 "this run submits and watches",
             )
             command.add_argument(
                 "--profile",
                 metavar="FILE",
-                help="the Slurm profile, a TOML file of the cluster's account, partition, times,\n"
+                help="the Slurm profile used to inspect reservations and the execution environment"
+                if action is Action.EXPLAIN
+                else "the Slurm profile, a TOML file of the cluster's account, partition, times,\n"
                 "setup lines and limits (default: Slurm's own defaults)",
             )
         if action is Action.RUN:
@@ -347,7 +376,6 @@ def _parser() -> argparse.ArgumentParser:
             )
     job = subcommands.add_parser(
         "job",
-        help="run one task of a Slurm batch, as a Slurm job does; not for people to run",
         description="Run task INDEX of the batch file BATCH, which a run with --executor slurm "
         "wrote, and write its result file.",
     )
@@ -356,7 +384,6 @@ def _parser() -> argparse.ArgumentParser:
     job.add_argument("index", metavar="INDEX")
     check = subcommands.add_parser(
         "probe",
-        help="run one task of the site check, as a Slurm job does; not for people to run",
         description="Run task INDEX of the site check in FOLDER, which `spit-bash check-site` "
         "made, and write what this node found there.",
     )
@@ -501,6 +528,10 @@ def _release(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
 
 
 def _status(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    if args.limit < 1:
+        parser.error("-n/--limit must be at least 1")
+    if args.profile and args.executor != "slurm":
+        parser.error("--profile requires --executor slurm")
     dag = None
     failure = None
     try:
@@ -513,7 +544,7 @@ def _status(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
                     raise DagError(f"{exc}; name the runner's folder with --dir to see the rest") from exc
                 failure = str(exc)
         layout = Layout(Path(args.dir).expanduser().resolve()) if args.dir else _folder(args, parser, dag)
-        found = status_report.sections(layout, dag, failure, profile)
+        found = status_report.sections(layout, dag, failure, profile, slurm=args.executor == "slurm", limit=args.limit)
     except (DagError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

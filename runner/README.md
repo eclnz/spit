@@ -144,6 +144,8 @@ Jobs making their outputs for the first time are only counted. `run` prints the 
 
 `explain ID` explains one job's decision from the plan `plan` makes, as in `spit-bash explain 12 dataset.spitin`: the status and reason, the job's recorded and current fingerprint and checks, the input and output files that differ from the record with their recorded and current sizes and times (a folder's total size, file count and latest time), whether a file whose stamp differs has the same content, different content, or no recorded hash to compare, and the upstream jobs that will or may rewrite its inputs. A job that now reads other artifacts than its record holds, as an aggregate does once a verdict changes its members, has no input file compared with the record. It runs nothing and writes nothing, not even to a state log with a truncated last line. An unknown job id is an error.
 
+For `explain`, `--force`, `--compare` and `--move-files` describe a hypothetical plan; they run no job and move no output. `--executor` and `--profile` select the execution environment to inspect, including Slurm reservations.
+
 ```text
 Job 1: op1
   decision: run, input changed
@@ -249,7 +251,9 @@ A SPIT command written `register_tool --file-list @list(images) ...` passes the 
 
 ## Reviews
 
-The runner reads the current review CSVs at the start of each invocation and reports rejections and artifacts ready to inspect. A saved DAG works across review rounds. Work held for a missing verdict or excluded by a rejection leaves the exit status unchanged, and the run's summary counts it, with where to record verdicts on the next line:
+When a human review has pending verdicts, `plan` and `run` print instructions below its CSV location: use lowercase `pass` to approve, `fail` to reject, or leave `verdict` blank to keep waiting. The `reason` field holds an optional explanation; leave the other fields unchanged.
+
+The runner reads the current review CSVs at the start of each invocation and reports rejections and artifacts ready to inspect. Review counts name distinct candidate and port cases, rather than consumer attachments; repeated inspection paths appear once per review. Completed reviews omit routine verdict instructions and CSV row counts. A saved DAG works across review rounds. Work held for a missing verdict or excluded by a rejection leaves the exit status unchanged, and the run's summary counts it, with where to record verdicts on the next line:
 
 ```text
 4 done, 0 checked, 0 failed, 2 held for review, 1 not required, 0 current, 0 blocked
@@ -438,7 +442,9 @@ A job is expected to take as long as its last successful run did, which the stat
 
 ## Run history
 
-`spit-bash status DAG` (or `--dir DIR`, when the pipeline does not compile) says what the runner's folder holds: Slurm reservations and the site check, the state, the last run in the words of its `summary.json`, kept copies, and, given a DAG, leftovers. It reads and changes nothing, makes no Slurm call when there are no reservations, and exits 1 only when something needs you: a reservation it cannot verify, a failed site check, an unreadable state or outputs with no state, a last run that did not finish, failed jobs, or work held for review. Kept copies and leftovers are listed with the commands that act on them, and need no attention.
+`spit-bash status DAG` (or `--dir DIR`, when the pipeline does not compile) says what the runner's folder holds: the state, the last run in the words of its `summary.json`, kept copies, and, given a DAG, leftovers. Add `--executor slurm` to include Slurm reservations and the site check; `--profile FILE` selects the Slurm profile. Without `--executor slurm`, status inspects no Slurm state and makes no Slurm calls. It reads and changes nothing, and exits 1 only when something needs you: an unreadable state or outputs with no state, a last run that did not finish, failed jobs, work held for review, or, with Slurm selected, a reservation it cannot verify or a failed site check. Kept copies and leftovers need no attention.
+
+Status lists the newest five runs with kept replacements. Use `-n N` (or `--limit N`), with N at least 1, to choose how many to show. Its kept-copy footer points to `spit-bash restore` to put copies back and `spit-bash prune` to remove older runs.
 
 Each `run` gets a folder of its own, `.spit-bash/runs/RUN`, named by when it started, as `2026-11-12T10-57-00`, with `-2` after a second run within the same second. It holds:
 
@@ -448,7 +454,7 @@ Each `run` gets a folder of its own, `.spit-bash/runs/RUN`, named by when it sta
 - `jobs/`, each job's log, named by the job's first output and its entities, so a job's logs share one name from run to run whatever its id, and a rerun writes a new log rather than over an old one;
 - `replaced/`, the outputs the run's jobs replaced, each job's under the same name with the record that described them.
 
-Each record in the state names the run that made its outputs, so `explain` shows the log behind a current job, as `made by run 2026-11-12T10-57-00; log at .spit-bash/runs/2026-11-12T10-57-00/jobs/final.txt.log`. `spit-bash log` lists each chosen job's logs across runs, newest first, and marks the one that made its current outputs:
+Each record in the state names the run that made its outputs, so `explain` shows the log behind a current job, as `made by run 2026-11-12T10-57-00; log at .spit-bash/runs/2026-11-12T10-57-00/jobs/final.txt.log`. `spit-bash log` lists paths to each chosen job's saved logs across runs, newest first, and marks the one that made its current outputs. Paths are relative to the current working directory, using `../` for logs outside it. Open a listed file with `less PATH` or `tail PATH` to read the job's output:
 
 ```text
 $ spit-bash log pipeline.spitin --product final.txt
@@ -457,7 +463,7 @@ $ spit-bash log pipeline.spitin --product final.txt
   2026-11-12T11-02-06  .spit-bash/runs/2026-11-12T11-02-06/jobs/final.txt.log
 ```
 
-A run that replaced outputs says where it kept them, and how much disk they take, with the command that puts them back. `spit-bash restore --dir DIR --run RUN` puts back what that run replaced, with the records they had, reading only the runner's folder `DIR`. Give the DAG or recipe in place of `--dir` to name the folder through it, and add `--entity`, `--product` or `--stage` to restore only the jobs they choose, which needs the DAG. A restored record describes the restored files, so the next plan reruns what reads them, as for any other change. What is at those paths when restoring is kept in turn, in a new run folder, so a restore is undone the same way, and a run's kept outputs are restored once. Kept outputs take as much disk again as the outputs they replaced; `run --no-keep-replaced` deletes them instead, for a pipeline whose outputs are too big to keep twice.
+A run that replaced outputs names the run keeping them and how much disk they take. `spit-bash restore --dir DIR --run RUN` puts back what that run replaced, with the records they had, reading only the runner's folder `DIR`. Give the DAG or recipe in place of `--dir` to name the folder through it, and add `--entity`, `--product` or `--stage` to restore only the jobs they choose, which needs the DAG. A restored record describes the restored files, so the next plan reruns what reads them, as for any other change. What is at those paths when restoring is kept in turn, in a new run folder, so a restore is undone the same way, and a run's kept outputs are restored once. Kept outputs take as much disk again as the outputs they replaced; `run --no-keep-replaced` deletes them instead, for a pipeline whose outputs are too big to keep twice.
 
 `spit-bash prune --dir DIR --keep-runs N`, or with the DAG or recipe in place of `--dir`, removes all but the newest `N` run folders, but keeps, in an older run's folder, the log of each job whose current outputs that run made, so the log behind every current output stays. Outputs a pruned run kept are deleted with it. Nothing is pruned without being asked. A `.spit-bash/logs` folder from an earlier spit-bash is no longer written or read, and can be deleted.
 

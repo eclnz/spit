@@ -122,7 +122,7 @@ class ReleaseTests(ReleaseCase):
     def test_status_names_each_reservation_it_cannot_verify_and_the_command_that_clears_it(self):
         self.killed_once_accepted(sample(self.root))
         self.purge()
-        shown = self.spit_bash("status", "--dir", str(self.runner))
+        shown = self.spit_bash("status", "--dir", str(self.runner), "--executor", "slurm")
         self.assertEqual(shown.returncode, 1, shown.stderr)
         self.assertIn("slurm: needs attention", shown.stdout)
         self.assertIn("accounting shows no end for it", shown.stdout)
@@ -131,7 +131,7 @@ class ReleaseTests(ReleaseCase):
 
     def test_status_counts_queued_tasks_without_needing_attention(self):
         self.killed_once_accepted(sample(self.root))
-        shown = self.spit_bash("status", "--dir", str(self.runner))
+        shown = self.spit_bash("status", "--dir", str(self.runner), "--executor", "slurm")
         self.assertIn("1 Slurm task of this folder is queued or running", shown.stdout)
         self.assertIn("slurm: ok", shown.stdout)
 
@@ -139,7 +139,7 @@ class ReleaseTests(ReleaseCase):
         released = self.release("--yes")
         self.assertEqual(released.returncode, 0, released.stderr)
         self.assertIn("no Slurm reservations", released.stdout)
-        shown = self.spit_bash("status", "--dir", str(self.runner))
+        shown = self.spit_bash("status", "--dir", str(self.runner), "--executor", "slurm")
         self.assertIn("no Slurm reservations", shown.stdout)
         self.assertFalse((self.fake / "squeue.log").exists())
 

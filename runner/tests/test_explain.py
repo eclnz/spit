@@ -106,6 +106,26 @@ class ExplainTests(unittest.TestCase):
         self.explain(1)
         self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir() if p.is_file()}, before)
 
+    def test_hypothetical_force_and_moves_leave_outputs_and_state_unchanged(self):
+        before = {
+            path: path.read_bytes() for path in self.root.rglob("*") if path.is_file() and path.suffix != ".spitdag"
+        }
+        code, out, err = self.explain(1, None, "--force")
+        self.assertEqual(code, 0, err)
+        self.assertIn("decision: run", out)
+        data = copy.deepcopy(self.data)
+        data["jobs"][0]["outputs"]["output"]["path"] = "work/renamed.txt"
+        data["jobs"][1]["inputs"]["input"][0]["path"] = "work/renamed.txt"
+        data["jobs"][0]["commands"][0]["command"][-1] = [{"path": "work/renamed.txt"}]
+        data["jobs"][1]["commands"][0]["command"][-2] = [{"path": "work/renamed.txt"}]
+        code, out, err = self.explain(1, data, "--move-files")
+        self.assertEqual(code, 0, err)
+        self.assertIn("decision: place", out)
+        self.assertEqual(
+            {path: path.read_bytes() for path in self.root.rglob("*") if path.is_file() and path.suffix != ".spitdag"},
+            before,
+        )
+
     def test_a_folder_shows_its_total_size_and_file_count(self):
         root = Path(tempfile.mkdtemp())
         pages(root)

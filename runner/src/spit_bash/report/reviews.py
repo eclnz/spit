@@ -92,7 +92,7 @@ def review_reports(
                 return Waiting(target, files[0], status, job, files, evidence_jobs)
         return Waiting(target, files[0], Readiness.READY, inspected[0][1], files, evidence_jobs)
 
-    return [ReviewReport(review, tuple(map(describe, review.targets))) for review in dag.reviews]
+    return [ReviewReport(review, tuple(map(describe, dict.fromkeys(review.targets)))) for review in dag.reviews]
 
 
 def _readiness(
@@ -158,11 +158,35 @@ def review_lines(
         held = len(report.targets) - len(rejected)
         counts = f"{len(rejected)} rejected, {held} held"
         lines.append(f"review `{review.name}`: {counts}")
-        lines.append(_file_line(review, made))
+        if held or review.file is None or not review.found or review.file in made:
+            lines.append(_file_line(review, made))
+        elif review.unmatched:
+            numbers = ", ".join(str(number) for number in review.unmatched)
+            lines.append(
+                f"  {review.file}: {_plural(len(review.unmatched), 'row')} matched no artifact (lines {numbers})"
+            )
+        if held:
+            lines.append("  verdict: pass = approve, fail = reject, blank = awaiting review")
+            lines.append("  reason: optional explanation; leave other fields unchanged")
         for target in rejected:
-            line = f"  rejected {target.identity}" + (f" (line {target.line})" if target.line else "")
+            scope = f" at {'.'.join(target.port)}" if target.port is not None else ""
+            line = f"  rejected {target.identity}{scope}" + (f" (line {target.line})" if target.line else "")
             lines.append(line + (f": {target.reason}" if target.reason else ""))
-        lines.extend(_waiting_line(entry, after_run) for entry in report.targets if isinstance(entry, Waiting))
+        seen: set[Path] = set()
+        for entry in report.targets:
+            if not isinstance(entry, Waiting):
+                continue
+            files = entry.evidence_files or (entry.file,)
+            for file in files:
+                if file in seen:
+                    continue
+                seen.add(file)
+                if entry.readiness is Readiness.READY:
+                    lines.append(f"  ready to inspect: {file}")
+                elif file == entry.file:
+                    lines.append(_waiting_line(entry, after_run))
+                else:
+                    lines.append(f"  evidence to inspect: {file}")
     return lines
 
 

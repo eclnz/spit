@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,9 +25,18 @@ class Section:
     lines: tuple[str, ...]
 
 
-def sections(layout: Layout, dag: Dag | None, failure: str | None, profile: Profile | None) -> list[Section]:
+def sections(
+    layout: Layout,
+    dag: Dag | None,
+    failure: str | None,
+    profile: Profile | None,
+    *,
+    slurm: bool = False,
+    limit: int = 5,
+) -> list[Section]:
     state = _state(layout, dag)
-    found = [_slurm(layout, profile), state.section, _last_run(layout), _kept(layout)]
+    found = [_slurm(layout, profile)] if slurm else []
+    found.extend((state.section, _last_run(layout), _kept(layout, limit)))
     found.append(_leftovers(dag, failure, state.records))
     return found
 
@@ -198,20 +206,22 @@ def _ending(run: runs.Run, summary: dict) -> Section:
     return Section("last run", attention, tuple(lines))
 
 
-def _kept(layout: Layout) -> Section:
+def _kept(layout: Layout, limit: int) -> Section:
     lines = []
+    omitted = 0
     for run in runs.history(layout.runs):
         found = runs.kept(run)
         if not found:
             continue
+        if len(lines) >= limit:
+            omitted += 1
+            continue
         taken = runs.size(path for each in found for _, _, path in each.files)
         lines.append(f"{run.name}: {amount(taken)} replaced by {_count(len(found), 'job')}")
     if lines:
-        folder = shlex.quote(str(layout.folder))
-        lines.append(
-            f"`spit-bash restore --dir {folder} --run NAME` puts them back; "
-            f"`spit-bash prune --dir {folder} --keep-runs N` deletes older runs"
-        )
+        if omitted:
+            lines.append(f"{_count(omitted, 'older run')} not shown; use -n N to show more")
+        lines.append("use `spit-bash restore` to put copies back, or `spit-bash prune` to remove older runs")
     else:
         lines.append("no replaced outputs kept")
     return Section("kept copies", False, tuple(lines))

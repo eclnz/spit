@@ -1,10 +1,10 @@
 import contextlib
 import io
 import json
-import shlex
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from spit_bash import runs
 from support import placed, sample, state_at
@@ -64,14 +64,28 @@ class RunFolderTests(unittest.TestCase):
         first, _, _ = self.run_once()
         (self.root / "final.txt").unlink()
         second, _, _ = self.run_once()
-        code, out, _ = call("log", str(self.dag), "--product", "final.txt")
+        with mock.patch("pathlib.Path.cwd", return_value=self.root):
+            code, out, _ = call("log", str(self.dag), "--product", "final.txt")
         self.assertEqual(code, 0)
         self.assertEqual(
             out.splitlines(),
             [
                 "[2] op2",
-                f"  {second.name}  {second.folder}/jobs/final.txt.log  (made its current outputs)",
-                f"  {first.name}  {first.folder}/jobs/final.txt.log",
+                f"  {second.name}  .spit-bash/runs/{second.name}/jobs/final.txt.log  (made its current outputs)",
+                f"  {first.name}  .spit-bash/runs/{first.name}/jobs/final.txt.log",
+            ],
+        )
+
+    def test_log_paths_are_relative_even_outside_the_working_directory(self):
+        run, _, _ = self.run_once()
+        with mock.patch("pathlib.Path.cwd", return_value=self.root / "elsewhere"):
+            code, out, err = call("log", str(self.dag), "--product", "final.txt")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(
+            out.splitlines(),
+            [
+                "[2] op2",
+                f"  {run.name}  ../.spit-bash/runs/{run.name}/jobs/final.txt.log  (made its current outputs)",
             ],
         )
 
@@ -81,8 +95,7 @@ class RunFolderTests(unittest.TestCase):
         run, _, err = self.run_once()
         self.assertEqual((self.root / "final.txt").read_text(), "CHANGED!")
         self.assertIn(
-            f"kept the 2 outputs that 2 jobs replaced (11B) in {run.folder}/replaced; "
-            f"`spit-bash restore --dir {self.root}/.spit-bash --run {run.name}` puts them back",
+            f"kept the 2 outputs that 2 jobs replaced (11B) in run {run.name}",
             err,
         )
         self.assertEqual((run.folder / "replaced/final.txt/files/final.txt").read_text(), "HELLO!")
@@ -95,15 +108,14 @@ class RunFolderTests(unittest.TestCase):
             err.splitlines()[-2:],
             [
                 "restored 1 output of 1 job, with the records they had",
-                f"kept the 1 output they replaced in {undo.folder}/replaced; "
-                f"`spit-bash restore --dir {self.root}/.spit-bash --run {undo.name}` puts it back",
+                f"kept the 1 output they replaced in run {undo.name}",
             ],
         )
         code, out, _ = call("plan", str(self.dag), "--verbose")
         self.assertIn("op2: input changed", out)
 
-        hint = err.splitlines()[-1].split("`")[1]
-        code, _, err = call(*shlex.split(hint)[1:])
+        self.assertNotIn("spit-bash restore", err)
+        code, _, err = call("restore", "--dir", str(self.root / ".spit-bash"), "--run", undo.name)
         self.assertEqual(code, 0, err)
         self.assertEqual((self.root / "final.txt").read_text(), "CHANGED!")
         code, out, _ = call("plan", str(self.dag))

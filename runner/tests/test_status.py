@@ -1,10 +1,12 @@
 import contextlib
 import io
 import json
+import shutil
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from spit_bash import cli
 from spit_bash.model import Layout
@@ -52,7 +54,7 @@ class StatusTests(unittest.TestCase):
         self.ran()
         code, out, _ = self.status()
         self.assertEqual(code, 0, out)
-        self.assertIn("slurm: ok\n  no Slurm reservations", out)
+        self.assertNotIn("slurm:", out)
         self.assertIn("state: ok\n  2 job records in state.jsonl", out)
         self.assertIn("finished", self.section(out, "last run"))
         self.assertIn("kept copies: ok\n  no replaced outputs kept", out)
@@ -129,9 +131,36 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         kept = self.section(out, "kept copies")
         self.assertIn("replaced by 2 jobs", kept)
-        self.assertIn("`spit-bash restore --dir ", kept)
-        self.assertIn(" --run NAME` puts them back", kept)
-        self.assertIn(" --keep-runs N` deletes older runs", kept)
+        self.assertIn("use `spit-bash restore` to put copies back", kept)
+        self.assertIn("`spit-bash prune` to remove older runs", kept)
+        self.assertNotIn("--dir", kept)
+        self.assertNotIn("--run", kept)
+
+    def test_replacement_history_is_limited_newest_first(self):
+        self.ran()
+        (self.root / "source.txt").write_text("changed")
+        code, _, err = self.main("run", str(self.file), "--yes")
+        self.assertEqual(code, 0, err)
+        source = self.runs()[-1]
+        names = [f"2099-01-01T00-00-0{index}" for index in range(5)]
+        for name in names:
+            shutil.copytree(source, self.runner / "runs" / name)
+        for flags, shown in (((), 5), (("-n", "1"), 1), (("--limit", "2"), 2)):
+            with self.subTest(flags=flags):
+                code, out, err = self.status(str(self.file), *flags)
+                self.assertEqual(code, 0, err)
+                kept = self.section(out, "kept copies")
+                entries = [line.strip().split(": ")[0] for line in kept.splitlines() if "replaced by" in line]
+                self.assertEqual(entries, list(reversed(names))[:shown])
+                count = 6 - shown
+                word = "run" if count == 1 else "runs"
+                self.assertIn(f"{count} older {word} not shown", kept)
+
+    def test_status_rejects_invalid_limits_and_a_local_slurm_profile(self):
+        for flags in (("-n", "0"), ("-n", "-1"), ("--profile", "missing.toml")):
+            with self.subTest(flags=flags), self.assertRaises(SystemExit) as exited:
+                self.status(str(self.file), *flags)
+            self.assertEqual(exited.exception.code, 2)
 
     def test_leftovers_are_reported_but_need_no_attention(self):
         self.ran()
@@ -166,16 +195,25 @@ class StatusTests(unittest.TestCase):
 
     def test_a_failed_site_check_needs_attention(self):
         self.site_report(Status.FAIL)
-        code, out, _ = self.status()
+        code, out, _ = self.status(str(self.file), "--executor", "slurm")
         self.assertEqual(code, 1)
         self.assertIn("slurm: needs attention", out)
         self.assertIn("the latest site check failed: visibility: a file took 80s", out)
 
     def test_a_passed_site_check_is_ok(self):
         self.site_report(Status.PASS)
-        code, out, _ = self.status()
+        code, out, _ = self.status(str(self.file), "--executor", "slurm")
         self.assertEqual(code, 0, out)
         self.assertIn("the latest site check passed", out)
+
+    def test_local_status_ignores_slurm_even_when_a_site_check_failed(self):
+        self.site_report(Status.FAIL)
+        with mock.patch("spit_bash.report.status._slurm", side_effect=AssertionError("Slurm must not be inspected")):
+            for flags in ((), ("--executor", "local")):
+                with self.subTest(flags=flags):
+                    code, out, err = self.status(str(self.file), *flags)
+                    self.assertEqual(code, 0, err)
+                    self.assertNotIn("slurm:", out)
 
     def test_status_writes_nothing_even_with_a_truncated_state(self):
         self.ran()

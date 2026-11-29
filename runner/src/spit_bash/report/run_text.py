@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import shlex
 import sys
 from collections import Counter
 from dataclasses import dataclass
 from enum import Enum
+from os.path import relpath
 from pathlib import Path
 from typing import Callable
 
@@ -65,10 +65,6 @@ class Word(Enum):
 
 def _count(number: int, noun: str) -> str:
     return f"{number} {noun}{'' if number == 1 else 's'}"
-
-
-def _them(number: int) -> str:
-    return "it" if number == 1 else "them"
 
 
 def _declared(limit: int | None) -> str:
@@ -364,11 +360,7 @@ def counts(summary: Summary) -> dict[str, int]:
 
 
 def _kept_line(files: int, replaced: str, run: runs.Run) -> str:
-    return (
-        f"kept the {_count(files, 'output')} {replaced} in {run.folder / 'replaced'}; "
-        f"`spit-bash restore --dir {shlex.quote(str(run.folder.parent.parent))} --run {run.name}` "
-        f"puts {_them(files)} back"
-    )
+    return f"kept the {_count(files, 'output')} {replaced} in run {run.name}"
 
 
 def replaced_lines(run: runs.Run) -> list[str]:
@@ -383,6 +375,7 @@ def replaced_lines(run: runs.Run) -> list[str]:
 def log_lines(dag: Dag, jobs: list[Job], history: list[runs.Run], records: dict[str, Record]) -> list[str]:
     named = labels(dag.jobs)
     width = id_width(jobs)
+    here = Path.cwd()
     lines = []
     for job in jobs:
         key = job.work.key
@@ -392,7 +385,7 @@ def log_lines(dag: Dag, jobs: list[Job], history: list[runs.Run], records: dict[
         found = [run for run in history if run.job_log(key).is_file()]
         for run in found:
             mark = "  (made its current outputs)" if run.name == made else ""
-            lines.append(f"  {run.name}  {run.job_log(key)}{mark}")
+            lines.append(f"  {run.name}  {relpath(run.job_log(key), here)}{mark}")
         if not found:
             lines.append("  no log kept")
     return lines

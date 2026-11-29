@@ -96,6 +96,7 @@ class ReviewTests(unittest.TestCase):
         dag = self.saved(QC_PIPELINE.replace("@review(overview)", "@review(plots, overview)"), reviewed=("fits",))
         report = self.run_saved(dag, "--stage", "analysis")
         self.assertIn("held for review", report)
+        self.assertIn("verdict: pass = approve, fail = reject, blank = awaiting review", report)
         self.assertFalse((self.root / "total.txt").exists())
         with self.csv.open(newline="") as source:
             reader = csv.DictReader(source)
