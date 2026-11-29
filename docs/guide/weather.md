@@ -1,6 +1,6 @@
 # The weather family
 
-The weather family is four versions of one small analysis of a weather network: sites in regions, with a temperature file for each day. Each version adds to the one before, and together they provide concrete references for the guide. They are in [`examples/runnable/weather/`](https://github.com/eclnz/spit/tree/dev/examples/runnable/weather), they need only `awk`, `sort`, `grep` and Python, and each one runs with `spit-bash`. Each version has a folder of its own, and `shared/` holds the library, script and tools file that more than one uses.
+The weather family is four versions of one small analysis of a weather network: sites in regions, with a temperature file for each day. Each version adds to the one before, and together they provide concrete references for the guide. They are in [`examples/runnable/weather/`](https://github.com/eclnz/spit/tree/dev/examples/runnable/weather), they use Unix command-line tools and Python 3, and each one runs with `spit-bash`. Each version has a folder of its own, and `shared/` holds the library and tools file that more than one uses.
 
 ## The versions
 
