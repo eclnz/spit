@@ -32,12 +32,11 @@ class Sheet:
     found: bool
     groups: dict[tuple[str, ...], dict[tuple[str, ...], list[Row]]]
     generated: bool = False
-    revisions: dict[str, Row | None] | None = None
+    revisions: dict[str, dict[str, Row]] | None = None
 
     def matching(self, entities: dict[str, str], artifact: str) -> list[Row]:
         if self.revisions is not None:
-            row = self.revisions.get(artifact)
-            return [] if row is None else [row]
+            return sorted(self.revisions.get(artifact, {}).values(), key=lambda row: row.line)
         return sorted(
             (
                 row
@@ -48,6 +47,9 @@ class Sheet:
             ),
             key=lambda row: row.line,
         )
+
+    def verdict_for(self, artifact: str, revision: str) -> Row | None:
+        return None if self.revisions is None else self.revisions.get(artifact, {}).get(revision)
 
 
 def _read(path: Path, dimensions: list[str]) -> Sheet:
@@ -61,7 +63,7 @@ def _read(path: Path, dimensions: list[str]) -> Sheet:
                 raise ValueError("expected a header row with distinct columns including `verdict`")
             generated = ARTIFACT_COLUMN in header and EVIDENCE_COLUMN in header
             revisioned = generated and REVISION_COLUMN in header
-            revisions: dict[str, Row | None] = {}
+            revisions: dict[str, dict[str, Row]] = {}
             metadata: tuple[str, ...] = (ARTIFACT_COLUMN, EVIDENCE_COLUMN) if generated else ()
             if revisioned:
                 metadata += (REVISION_COLUMN,)
@@ -87,7 +89,8 @@ def _read(path: Path, dimensions: list[str]) -> Sheet:
                     if word and word not in ("pass", "fail"):
                         raise ValueError(f"verdict `{word}` must be `pass` or `fail`")
                     reason = " ".join(fields.get("reason", "").split()) or None
-                    revisions[identity] = Row(line, Verdict(word), reason, revision) if word else None
+                    if word:
+                        revisions.setdefault(identity, {})[revision] = Row(line, Verdict(word), reason, revision)
                     continue
                 if not word:
                     continue
@@ -197,7 +200,7 @@ def read_reviews(
         sheet = Sheet(False, {}) if path is None else sheets[path][1]
         unmatched = {row.line for group in sheet.groups.values() for rows in group.values() for row in rows}
         if sheet.revisions is not None:
-            unmatched.update(row.line for row in sheet.revisions.values() if row is not None)
+            unmatched.update(row.line for judged in sheet.revisions.values() for row in judged.values())
         count = len(unmatched)
         targets = []
         applied = []
@@ -220,7 +223,6 @@ def read_reviews(
                 scope = Scope(artifact.path, job.id, use.port)
             rows = sheet.matching(artifact.entities, identity)
             unmatched.difference_update(row.line for row in rows)
-            row = rows[0] if rows else None
             bound = None if target.evidence is None else evidence[(review.name, artifact.path)]
             evidence_paths = tuple(item.path for item in target.evidence_artifacts)
             revisioned = (not sheet.found or sheet.revisions is not None) and path is not None
@@ -228,12 +230,14 @@ def read_reviews(
             if (maker := producers.paths.get(artifact.path)) is not None:
                 makers.add(maker)
             stale = stale_makers.intersection(makers) if revisioned else frozenset()
-            if row is not None and revisioned:
+            row = None
+            if rows and revisioned:
                 current = None if stale else review_evidence.revision(paths, (artifact.path, *evidence_paths), hashes)
-                if current != row.revision:
-                    row = None
-                else:
+                row = None if current is None else sheet.verdict_for(identity, current)
+                if row is not None:
                     review_makers.update(makers)
+            elif rows:
+                row = rows[0]
             admission = (
                 (Admission.OPEN if bound is None and scope in screened else Admission.HELD)
                 if row is None
