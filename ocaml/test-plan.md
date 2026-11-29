@@ -27,6 +27,8 @@ A heading gives a file's action; a test whose action differs says so after its n
 
 ## Reconciliation snapshot
 
+The ledger reconciliation and D15 entity-format tests landed in `fdd80cc6`. Native and bytecode parser, plan, compiler and CLI checks pass on that implementation revision; each plan backend reports 231 cases and two known reporting gaps. Formatting and the full ledger recount pass.
+
 Every one of the 917 legacy entries below has a disposition. A checked `port` or `merge` entry names coverage for its retained D15 behavior; a checked `drop` records a removed contract. An unchecked `port` or `merge` needs an explicit assertion mapping or new tests. It is **not** evidence of an unimplemented feature. One legacy test may require several current cases, and one current case can cover several legacy tests.
 
 The original action totals were stale. Counting the actual per-entry overrides after this pass gives:
