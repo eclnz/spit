@@ -17,11 +17,12 @@ from pathlib import Path
 from .load import changed_pipeline_files, load_dag
 from .model import Admission, Dag, DagError, Layout
 from .plan import Status, accept_tools, adopt, plan
+from .reuse.relabel import relabel
 from .reuse.evidence import Compare
 from .state.store import Store
 from .execute.options import Options
 from .report import run_text, status as status_report
-from .report.plan_text import adoption_line
+from .report.plan_text import adoption_lines
 from . import clean, confirm, release, runs, tools
 from .slurm import node, probe, site
 from .slurm.controller import set_up_path
@@ -32,8 +33,6 @@ from .workflow import ExplainCommand, PlanCommand, PlanningCommand, PlanningOpti
 
 SPIT_SUFFIXES = (".spitin", ".spit", ".spitout")
 UNITS = {"K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
-
-DEFAULT = Layout(Path("ROOT") / ".spit-bash")
 
 FILES_HELP = """\
 what to run: a .spitdag (or - for one on stdin), or what `spit dag` takes,
@@ -83,6 +82,21 @@ HELP = {
     "without a DAG; exits 1 when something needs attention",
 }
 
+SUMMARY = {
+    Action.PLAN: "say which jobs would run, check, skip or block",
+    Action.EXPLAIN: "explain why one job runs, skips or is blocked",
+    Action.RUN: "run every job that is not current or blocked",
+    Action.ADOPT: "record existing outputs as current, without running",
+    Action.ACCEPT_TOOLS: "accept upgraded tools without rerunning current jobs",
+    Action.LOG: "list each chosen job's logs, newest first",
+    Action.PRUNE: "remove old run folders, keeping current outputs' logs",
+    Action.RESTORE: "put back the outputs a run replaced",
+    Action.CLEAN: "list, or delete, files the DAG does not explain",
+    Action.CHECK_SITE: "test a Slurm cluster before a run trusts it",
+    Action.RELEASE: "release Slurm reservations the runner cannot verify",
+    Action.STATUS: "say what the runner's folder holds and what needs you",
+}
+
 FOLDER_ONLY = (Action.CHECK_SITE, Action.RELEASE, Action.STATUS, Action.PRUNE, Action.RESTORE)
 WHOLE = {
     Action.CHECK_SITE: "checks the site, not jobs",
@@ -108,7 +122,7 @@ def _parser() -> argparse.ArgumentParser:
     subcommands = parser.add_subparsers(required=True)
     for action in Action:
         command = subcommands.add_parser(
-            action.value, help=HELP[action], description=HELP[action], formatter_class=argparse.RawTextHelpFormatter
+            action.value, help=SUMMARY[action], description=HELP[action], formatter_class=argparse.RawTextHelpFormatter
         )
         command.set_defaults(action=action)
         if action is Action.EXPLAIN:
@@ -196,7 +210,7 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument(
             "--dir",
             metavar="DIR",
-            help=f"the runner's folder, which holds its state and job logs (default: {DEFAULT.folder})",
+            help="the runner's folder, which holds its state and job logs (default: .spit-bash under the output root)",
         )
         if action in PLANS:
             command.add_argument("--force", action="store_true", help="rerun selected command jobs even if current")
@@ -262,12 +276,22 @@ def _parser() -> argparse.ArgumentParser:
                 action="store_true",
                 help="open review and screen gates for this run; artifact checks still run",
             )
+        if action is Action.ADOPT:
+            command.add_argument("--verbose", action="store_true", help="list every job (default: counts)")
         if action in (Action.PLAN, Action.RUN):
             command.add_argument(
                 "--verbose",
                 action="store_true",
                 help="list every job, current ones too, and with `run` each job that did not run\n"
                 "(default: counts, and a line for each cause that blocks jobs)",
+            )
+        if action in (Action.PLAN, Action.RUN):
+            command.add_argument(
+                "-q",
+                "--quiet",
+                action="store_true",
+                help="leave out spit's notes and, with `run`, a line for each job that starts or\n"
+                "finishes; failures, warnings and the summary are still printed",
             )
         if action is Action.PLAN:
             command.add_argument("--json", action="store_true", help="print the plan as JSON")
@@ -347,7 +371,7 @@ def _parser() -> argparse.ArgumentParser:
             )
     job = subcommands.add_parser(
         "job",
-        help="run one task of a Slurm batch, as a Slurm job does; not for people to run",
+        help="run one Slurm batch task; for Slurm, not people",
         description="Run task INDEX of the batch file BATCH, which a run with --executor slurm "
         "wrote, and write its result file.",
     )
@@ -356,7 +380,7 @@ def _parser() -> argparse.ArgumentParser:
     job.add_argument("index", metavar="INDEX")
     check = subcommands.add_parser(
         "probe",
-        help="run one task of the site check, as a Slurm job does; not for people to run",
+        help="run one site check task; for Slurm, not people",
         description="Run task INDEX of the site check in FOLDER, which `spit-bash check-site` "
         "made, and write what this node found there.",
     )
@@ -394,7 +418,7 @@ def _machine_memory() -> int | None:
 def _load(args: argparse.Namespace, prepared: tuple[str, str | None] | None = None) -> Dag:
     source, root = _read_dag(args) if prepared is None else prepared
     bypass = args.action is Action.CLEAN or getattr(args, "bypass_verdicts", False)
-    dag = load_dag(io.StringIO(source), root, bypass_verdicts=bypass)
+    dag = load_dag(io.StringIO(source), root, bypass_verdicts=bypass, runner_folder=_runner_folder(args))
     if not args.files[0].endswith(SPIT_SUFFIXES):
         changed = changed_pipeline_files(dag)
         if changed:
@@ -422,20 +446,70 @@ def _read_dag(args: argparse.Namespace) -> tuple[str, str | None]:
     if args.partial:
         command.append("--partial")
     try:
-        result = subprocess.run(command, stdout=subprocess.PIPE, text=True)
+        quiet = getattr(args, "quiet", False)
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE if quiet else None, text=True)
     except OSError as exc:
         raise DagError(
             f"cannot run `{args.spit}`: {exc.strerror}; put spit on PATH, or pass --spit or set SPIT"
         ) from exc
+    if quiet:
+        for line in result.stderr.splitlines():
+            if result.returncode != 0 or not line.startswith("note: "):
+                print(line, file=sys.stderr)
     if result.returncode != 0:
         raise DagError(f"`spit dag` exited with status {result.returncode}")
     return result.stdout, None if scan else args.root
 
 
+def _runner_folder(args: argparse.Namespace) -> Path | None:
+    folder = getattr(args, "dir", None)
+    return Path(folder).expanduser().resolve() if folder else None
+
+
 def _current_reviews(
-    source: tuple[str, str | None], dag: Dag, state: Store, force: ForceSelection, compare: Compare
+    source: tuple[str, str | None],
+    dag: Dag,
+    state: Store,
+    force: ForceSelection,
+    compare: Compare,
+    runner_folder: Path | None = None,
+    move_files: bool = False,
+) -> Dag:
+    if move_files and force is False and compare is not Compare.STAT:
+        recorded = dict(state.jobs)
+        state.assume(relabel(dag, state.jobs, dag))
+        try:
+            return _reviews_after_moves(source, dag, state, compare, runner_folder)
+        finally:
+            state.jobs.clear()
+            state.jobs.update(recorded)
+    return _reviews_after_moves(source, dag, state, compare, runner_folder, force=force, move_files=move_files)
+
+
+def _reviews_after_moves(
+    source: tuple[str, str | None],
+    dag: Dag,
+    state: Store,
+    compare: Compare,
+    runner_folder: Path | None,
+    *,
+    force: ForceSelection = False,
+    move_files: bool = True,
 ) -> Dag:
     wire, root = source
+    moved: dict[str, str] = {}
+    while move_files and force is False:
+        found = {
+            new: old
+            for decision in plan(dag, state, force, compare, True)
+            if decision.status is Status.PLACE and decision.placement is not None
+            for old, new in decision.placement.moves
+        }
+        if found.keys() <= moved.keys():
+            break
+        moved.update(found)
+        dag = load_dag(io.StringIO(wire), root, runner_folder=runner_folder, moved=moved)
+    everything = dag
     stale: frozenset[int] = frozenset()
     while dag.review_makers:
         needed = set(dag.review_makers)
@@ -444,13 +518,15 @@ def _current_reviews(
                 needed.update(job.depends_on)
         ancestors = replace(dag, jobs=tuple(job for job in dag.jobs if job.id in needed))
         current = {
-            decision.job.id for decision in plan(ancestors, state, force, compare) if decision.status is Status.SKIP
+            decision.job.id
+            for decision in plan(ancestors, state, force, compare, bool(moved), claimed_dag=everything)
+            if decision.status in (Status.SKIP, Status.PLACE)
         }
         out_of_date = dag.review_makers - current
         if not out_of_date:
             break
         stale |= out_of_date
-        dag = load_dag(io.StringIO(wire), root, stale_review_makers=stale)
+        dag = load_dag(io.StringIO(wire), root, stale_review_makers=stale, runner_folder=runner_folder, moved=moved)
     return dag
 
 
@@ -575,6 +651,7 @@ def _planning_command(args: argparse.Namespace, selected: Selected, run: runs.Ru
         remove_leftovers=args.remove_leftovers,
         confirm_replacements=not args.yes and args.files[0] != "-",
         ask_over=args.ask_over,
+        quiet=args.quiet,
     )
 
 
@@ -594,7 +671,7 @@ def _clean(args: argparse.Namespace, dag: Dag, selection: Selection, layout: Lay
     )
     found = clean.strays(dag, folder, kept)
     shown = dag.outputs if folder.is_relative_to(dag.outputs) else dag.root
-    for line in clean.lines(found, folder, shown, args.yes):
+    for line in clean.lines(found, folder, shown, args.yes, args.folder):
         print(line)
     if not args.yes:
         return 0
@@ -619,9 +696,8 @@ def _runs(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             raise DagError(f"no runner's folder at {layout.folder}")
         state = Store(layout.state, write=True)
         if args.action is Action.PRUNE:
-            removed, logs = runs.prune(layout.runs, args.keep_runs, state.jobs)
-            kept = f", keeping {logs} log{'' if logs == 1 else 's'} of current outputs" if logs else ""
-            print(f"removed {removed} run folder{'' if removed == 1 else 's'}{kept}", file=sys.stderr)
+            pruned = runs.prune(layout.runs, args.keep_runs, state.jobs)
+            print(run_text.pruned_line(pruned, len(runs.history(layout.runs))), file=sys.stderr)
             return 0
         source = layout.runs / args.run
         if not source.is_dir():
@@ -678,13 +754,22 @@ def main(argv: list[str] | None = None) -> int:
             args.action is Action.CLEAN and args.yes
         )
         state = Store(layout.state, write=writes_state)
-        if source is not None and everything.review_makers:
+        moving = getattr(args, "move_files", False) and bool(everything.reviews)
+        if source is not None and (everything.review_makers or moving):
             force = selected.matched_ids if args.force else False
-            current = _current_reviews(source, everything, state, force, Compare(args.compare))
+            current = _current_reviews(
+                source,
+                everything,
+                state,
+                force,
+                Compare(args.compare),
+                _runner_folder(args),
+                moving,
+            )
             if current is not everything:
                 everything = current
                 selected = select(everything, selection, no_upstream=no_upstream)
-        total = len(everything.jobs)
+        total = len(everything.jobs) + len(everything.gated)
         dag = selected.dag
         if selection:
             needed = f", and {selected.needed} they need" if selected.needed else ""
@@ -708,8 +793,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(line, file=sys.stderr)
         if args.action is Action.ADOPT:
             adoptions = adopt(dag, state)
-            for adoption in adoptions:
-                print(adoption_line(adoption))
+            for line in adoption_lines(adoptions, args.verbose):
+                print(line)
             return 0
         if args.action is Action.LOG:
             jobs = [job for job in dag.jobs if not selection or job.id in selected.matched_ids]
@@ -724,7 +809,24 @@ def main(argv: list[str] | None = None) -> int:
             if args.action is Action.RUN:
                 run = runs.start(layout.runs, runs.stamp())
                 stack.enter_context(runs.Recording(run))
-            return plan_or_run(_planning_command(args, selected, run), dag, everything, selection, state, layout)
+            command = _planning_command(args, selected, run)
+            if isinstance(command, RunCommand) and source is not None and everything.reviews:
+                reviewed = source
+                folder = _runner_folder(args)
+                force = selected.matched_ids if args.force else False
+                compare = Compare(args.compare)
+                command = replace(
+                    command,
+                    refresh=lambda: _current_reviews(
+                        reviewed,
+                        load_dag(io.StringIO(reviewed[0]), reviewed[1], runner_folder=folder),
+                        state,
+                        force,
+                        compare,
+                        folder,
+                    ),
+                )
+            return plan_or_run(command, dag, everything, selection, state, layout)
     except (DagError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

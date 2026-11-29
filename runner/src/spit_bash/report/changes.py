@@ -26,11 +26,15 @@ def _described(chosen: list[Artifact], others: list[Artifact]) -> str:
     return ", ".join(f"{dimension}={value}" for dimension, value in new)
 
 
-def _sources(dag: Dag, chosen: list[Decision], exclude: set[str]) -> dict[str, list[Artifact]]:
+def _sources(
+    dag: Dag, chosen: list[Decision], exclude: set[str], only_changed: bool = False
+) -> dict[str, list[Artifact]]:
     external = set(dag.external_inputs)
     found: dict[str, dict[str, Artifact]] = {}
     for decision in chosen:
         for artifact in decision.job.input_artifacts:
+            if only_changed and artifact.path not in decision.cause.paths:
+                continue
             if artifact.path in external and artifact.path not in exclude:
                 found.setdefault(artifact.product, {})[artifact.path] = artifact
     return {product: sorted(by_path.values(), key=lambda a: a.path) for product, by_path in sorted(found.items())}
@@ -124,7 +128,7 @@ def change_lines(
     fresh = [decision for decision in decisions if decision.job.work.key not in records] if known is not None else []
     new = _sources(everything, fresh, _recorded(decisions, records, known, external))
     shown = {artifact.path for chosen in new.values() for artifact in chosen}
-    changed = _sources(everything, _reran(decisions, Why.INPUT_CHANGED), shown)
+    changed = _sources(everything, _reran(decisions, Why.INPUT_CHANGED), shown, only_changed=True)
     found = [
         *_source_parts(new, every, lambda count, product: f"+{count} {product}"),
         *_source_parts(changed, every, lambda count, product: f"{count} {product} changed"),

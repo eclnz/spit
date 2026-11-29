@@ -209,7 +209,7 @@ Each run gets a folder under `.spit-bash/runs/`, named by when it started. It ho
 <!-- spit-doc: plain -->
 
 ```text
-1 path (0 bytes) under . that the DAG does not explain:
+1 path (0 bytes) under data/results that the DAG does not explain:
   stray.txt (0 bytes)
 run again with --yes to delete them
 ```

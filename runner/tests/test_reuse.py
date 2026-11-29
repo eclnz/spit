@@ -55,13 +55,13 @@ class EvidenceTests(unittest.TestCase):
         (self.root / "source.txt").write_text("changed")
         found = self.found()
         self.assertEqual(found.inputs[0].content, Content.DIFFERS)
-        self.assertEqual(verdict(found), Verdict(Standing.STALE, Cause(Why.INPUT_CHANGED)))
+        self.assertEqual(verdict(found), Verdict(Standing.STALE, Cause(Why.INPUT_CHANGED, ("source.txt",))))
 
     def test_by_stat_a_touched_file_is_not_compared_and_counts_as_changed(self):
         touch(self.root / "source.txt")
         found = self.found(compare=Compare.STAT)
         self.assertEqual(found.inputs[0].content, Content.NOT_COMPARED)
-        self.assertEqual(verdict(found).cause, Cause(Why.INPUT_CHANGED))
+        self.assertEqual(verdict(found).cause, Cause(Why.INPUT_CHANGED, ("source.txt",)))
 
     def test_full_compares_every_file_whatever_its_stamp(self):
         found = self.found(compare=Compare.FULL)

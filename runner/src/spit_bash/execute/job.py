@@ -6,7 +6,7 @@ import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Awaitable, Callable, Protocol, Union
+from typing import IO, Awaitable, Callable, Iterable, Protocol, Union
 
 from ..files import FolderEntries, Stamps, folder_entries, folder_inputs, stamp, stamps, stored
 from ..logs import StampedLog, open_log
@@ -107,6 +107,23 @@ def place_job(dag: Dag, placement: Migration) -> PlaceFailed | None:
             return PlaceFailed(str(undo), False)
         return PlaceFailed(str(exc), True)
     return None
+
+
+def prune_emptied(dag: Dag, moved: Iterable[str]) -> int:
+    removed = 0
+    for old in sorted(set(moved)):
+        try:
+            base, folder = dag.base(old), dag.checked(old).parent
+        except DagError:
+            continue
+        while folder != base and folder.is_relative_to(base):
+            try:
+                folder.rmdir()
+            except OSError:
+                break
+            removed += 1
+            folder = folder.parent
+    return removed
 
 
 def _clear(path: Path) -> None:

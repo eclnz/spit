@@ -14,16 +14,22 @@ if TYPE_CHECKING:
     from .gates import Producers
 
 
-def revision(dag: Dag, paths: tuple[str, ...], hashes: dict[str, str | None]) -> str | None:
-    digest = sha256()
-    for path in paths:
+def revisions(dag: Dag, paths: tuple[str, ...], hashes: dict[str, str | None]) -> tuple[str, str] | None:
+    by_place, by_path = sha256(), sha256()
+    for place, path in enumerate(paths):
         if path not in hashes:
             hashes[path] = content_hash(str(dag.path(path)), path in dag.folders)
         value = hashes[path]
         if value is None:
             return None
-        digest.update(path.encode("utf-8") + b"\0" + value.encode("ascii") + b"\0")
-    return digest.hexdigest()
+        by_place.update(str(place).encode("ascii") + b"\0" + value.encode("ascii") + b"\0")
+        by_path.update(path.encode("utf-8") + b"\0" + value.encode("ascii") + b"\0")
+    return by_place.hexdigest(), by_path.hexdigest()
+
+
+def revision(dag: Dag, paths: tuple[str, ...], hashes: dict[str, str | None]) -> str | None:
+    found = revisions(dag, paths, hashes)
+    return None if found is None else found[0]
 
 
 @dataclass(frozen=True)

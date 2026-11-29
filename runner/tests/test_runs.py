@@ -126,7 +126,13 @@ class RunFolderTests(unittest.TestCase):
         third, _, _ = self.run_once()
         code, _, err = call("prune", str(self.dag), "--keep-runs", "1")
         self.assertEqual(code, 0, err)
-        self.assertEqual(err.splitlines()[-1], "removed 2 run folders, keeping 1 log of current outputs")
+        self.assertEqual(
+            err.splitlines()[-1],
+            (
+                "removed 1 run folder, and trimmed 1 older run folder to the 1 log of current outputs it holds, "
+                "so 2 remain"
+            ),
+        )
         self.assertEqual([run.name for run in runs.history(self.runs)], [third.name, first.name])
         self.assertEqual(
             sorted(path.relative_to(first.folder).as_posix() for path in first.folder.rglob("*") if path.is_file()),
@@ -142,7 +148,10 @@ class RunFolderTests(unittest.TestCase):
         self.dag.unlink()
         code, _, err = call("prune", "--dir", str(self.root / ".spit-bash"), "--keep-runs", "1")
         self.assertEqual(code, 0, err)
-        self.assertEqual(err.splitlines()[-1], "removed 1 run folder, keeping 1 log of current outputs")
+        self.assertEqual(
+            err.splitlines()[-1],
+            "removed 0 run folders, and trimmed 1 older run folder to the 1 log of current outputs it holds, so 2 remain",
+        )
         self.assertEqual([run.name for run in runs.history(self.runs)], [newest.name, oldest.name])
         self.assertFalse(oldest.plan.exists())
 

@@ -125,12 +125,12 @@ def remove(dag: Dag, found: tuple[Stray, ...], records: dict[str, Record]) -> tu
     return failures, tuple(forgotten)
 
 
-def lines(found: tuple[Stray, ...], folder: Path, shown: Path, deleting: bool) -> list[str]:
+def lines(found: tuple[Stray, ...], folder: Path, shown: Path, deleting: bool, named: str) -> list[str]:
+    where = named if folder == shown else folder.relative_to(shown).as_posix()
     if not found:
-        return [f"everything under {folder.relative_to(shown).as_posix() or '.'} is explained by the DAG"]
+        return [f"everything under {where} is explained by the DAG"]
     total = amount(sum(stray.size for stray in found))
     noun = "path" if len(found) == 1 else "paths"
-    where = folder.relative_to(shown).as_posix() or "."
     head = f"{len(found)} {noun} ({total}) under {where} that the DAG does not explain:"
     out = [f"deleting {head}" if deleting else head]
     group: tuple[tuple[str, str], ...] | None = None

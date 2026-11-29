@@ -164,10 +164,14 @@ def _summary(run: runs.Run) -> dict | None:
 
 
 def _last_run(layout: Layout) -> Section:
+    restores: dict[str, str] = {}
     for run in runs.history(layout.runs):
         summary = _summary(run)
         ended = None if summary is None else summary.get("ended")
         if ended in QUIET:
+            source = None if summary is None else summary.get("from")
+            if ended == runs.Ending.RESTORED and isinstance(source, str):
+                restores.setdefault(source, run.name)
             continue
         if summary is None:
             return Section(
@@ -175,21 +179,26 @@ def _last_run(layout: Layout) -> Section:
                 True,
                 (f"{run.name} ended without a summary: it is still running, or stopped before it could write one",),
             )
-        return _ending(run, summary)
+        return _ending(run, summary, restores.get(run.name))
     return Section("last run", False, ("no run yet",))
 
 
-def _ending(run: runs.Run, summary: dict) -> Section:
+def _ending(run: runs.Run, summary: dict, restored_by: str | None = None) -> Section:
     ended = summary.get("ended")
     lines = [f"{run.name}: {ended}"]
     attention = ended != runs.Ending.FINISHED
     counted = [(key, summary.get(key)) for key in ("failed", "not_run", "blocked", "held")]
     for key, count in counted:
         if isinstance(count, int) and count:
-            attention = True
+            attention = attention or not (key == "held" and restored_by is not None)
             label = {"failed": "failed", "not_run": "did not run", "blocked": "blocked", "held": "held for review"}[key]
             lines.append(f"{_count(count, 'job')} {label}")
-    if isinstance(summary.get("held"), int) and summary["held"]:
+    if restored_by is not None:
+        lines.append(
+            f"{restored_by} restored what this run replaced, so its reviews may no longer be held; "
+            "`spit-bash plan` says what is held now"
+        )
+    elif isinstance(summary.get("held"), int) and summary["held"]:
         lines.append("`spit-bash plan` names the review to make and where to record it")
     if any(isinstance(summary.get(key), int) and summary[key] for key in ("failed", "not_run")):
         lines.append("`spit-bash log` and `spit-bash explain ID` show why")

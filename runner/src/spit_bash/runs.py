@@ -198,8 +198,15 @@ def size(paths: Iterable[Path]) -> int:
     return total
 
 
-def prune(runs: Path, keep_runs: int, records: dict[str, Record]) -> tuple[int, int]:
-    removed = kept_logs = 0
+@dataclass(frozen=True)
+class Pruned:
+    removed: int
+    trimmed: int
+    logs: int
+
+
+def prune(runs: Path, keep_runs: int, records: dict[str, Record]) -> Pruned:
+    removed = trimmed = kept_logs = 0
     named: dict[str, set[str]] = {}
     for key, record in records.items():
         if record.run is not None:
@@ -218,8 +225,8 @@ def prune(runs: Path, keep_runs: int, records: dict[str, Record]) -> tuple[int, 
             if not any(entry.iterdir()):
                 entry.rmdir()
         kept_logs += len(logs)
-        removed += 1
-    return removed, kept_logs
+        trimmed += 1
+    return Pruned(removed, trimmed, kept_logs)
 
 
 @dataclass(frozen=True)
