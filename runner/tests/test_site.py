@@ -391,6 +391,25 @@ class CheckSiteTests(unittest.TestCase):
         self.assertEqual(len((self.fake / "submissions.log").read_text().splitlines()), 2)
 
 
+class ProbeTests(unittest.TestCase):
+    def test_a_person_running_probe_on_another_folder_is_refused_at_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory) / "made-up"
+            folder.mkdir()
+            environment = {key: value for key, value in os.environ.items() if not key.startswith("SLURM_")}
+            started = time.monotonic()
+            done = subprocess.run(
+                [sys.executable, "-m", "spit_bash", "probe", str(folder), "0", "--timeout", "60"],
+                env=dict(environment, PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src")),
+                capture_output=True,
+                text=True,
+            )
+            self.assertLess(time.monotonic() - started, 30)
+            self.assertEqual(done.returncode, 2, done.stderr)
+            self.assertIn("is not a site check's probe folder", done.stderr)
+            self.assertEqual(list(folder.iterdir()), [])
+
+
 class BehaviourTests(unittest.TestCase):
     def test_limits_report_what_scontrol_says_and_the_interval_a_run_will_keep(self):
         found, kill = behaviour.limits(

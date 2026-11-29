@@ -277,14 +277,33 @@ class CliTests(unittest.TestCase):
             },
         )
 
+    def test_the_command_list_gives_each_command_one_line(self):
+        from spit_bash.cli import SUMMARY
+
+        for action, summary in SUMMARY.items():
+            with self.subTest(action=action.value):
+                self.assertLessEqual(len(summary), 56)
+                self.assertNotIn("\n", summary)
+
     def test_adopt(self):
         (self.root / "work").mkdir()
         (self.root / "work/upper.txt").write_text("HELLO")
         (self.root / "final.txt").write_text("HELLO!")
         code, out, _ = call("adopt", self.write())
         self.assertEqual(code, 0)
-        self.assertEqual(out.count("adopted"), 2)
+        self.assertEqual(out, "adopted 2 jobs\n")
         self.assertEqual(call("plan", str(self.dag))[1], "all 2 jobs are current\n")
+
+    def test_adopt_counts_what_it_leaves_and_lists_jobs_when_asked(self):
+        (self.root / "work").mkdir()
+        (self.root / "work/upper.txt").write_text("HELLO")
+        code, out, _ = call("adopt", self.write())
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out.splitlines(), ["adopted 1 job; left 1", "  op2 x1: output missing", "  --verbose lists every job"]
+        )
+        _, out, _ = call("adopt", str(self.dag), "--verbose")
+        self.assertIn("[2] left    op2: output missing", out)
 
     def test_only_runs_the_chosen_jobs_and_what_they_need(self):
         self.data["jobs"][1]["outputs"]["output"]["entities"] = {"id": "final"}

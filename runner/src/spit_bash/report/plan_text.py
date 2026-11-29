@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Sequence
 from enum import Enum
 
 from ..cause import Why
 from ..display import id_width, labels, name
 from ..model import Dag
-from ..plan import Adoption, Decision, Status
+from ..plan import AdoptStatus, Adoption, Decision, Status
 from . import LISTED
 from .causes import adoption, cause, decided, move
 
@@ -189,3 +190,19 @@ def nothing_run(decisions: tuple[Decision, ...]) -> str:
 
 def adoption_line(adopted: Adoption) -> str:
     return f"[{adopted.job.id}] {adopted.status.value:7} {adopted.job.operation}: {adoption(adopted.cause)}"
+
+
+def adoption_lines(adoptions: Sequence[Adoption], verbose: bool) -> list[str]:
+    if verbose:
+        return [adoption_line(adopted) for adopted in adoptions]
+    taken = sum(adopted.status is AdoptStatus.ADOPTED for adopted in adoptions)
+    left = Counter(
+        (adopted.job.operation, adoption(adopted.cause))
+        for adopted in adoptions
+        if adopted.status is not AdoptStatus.ADOPTED
+    )
+    lines = [f"adopted {taken} job{'' if taken == 1 else 's'}" + (f"; left {sum(left.values())}" if left else "")]
+    lines += [f"  {operation} x{count}: {cause}" for (operation, cause), count in sorted(left.items())]
+    if left:
+        lines.append("  --verbose lists every job")
+    return lines

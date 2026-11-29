@@ -154,6 +154,15 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertNotIn("left over", err)
 
+    def test_quiet_leaves_out_spits_notes_and_each_jobs_lines(self):
+        self.saved()
+        recipe = str(self.root / "compiled.spitin")
+        code, out, err = call("run", recipe, "-q")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("note: ", err)
+        self.assertNotIn("] start", out + err)
+        self.assertIn(" done, ", err)
+
     def test_log_counts_the_jobs_a_review_holds(self):
         dag = self.saved()
         self.run_saved(dag)

@@ -69,6 +69,7 @@ class RunCommand:
     confirm_replacements: bool
     ask_over: float
     refresh: Callable[[], Dag] | None = None
+    quiet: bool = False
 
 
 PlanningCommand = PlanCommand | ExplainCommand | RunCommand
@@ -276,7 +277,7 @@ def _run_plan(
                 decisions,
                 state,
                 options,
-                run_text.printer(dag),
+                run_text.printer(dag, command.quiet),
                 decided,
                 make_executor,
                 force=command.planning.forced,

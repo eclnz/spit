@@ -296,4 +296,12 @@ def main(folder: Path, index: int, timeout: float, mode: Mode = Mode.CHECK) -> i
         time.sleep(timeout)
         return 0
     paths = Paths(folder)
+    in_slurm = "SLURM_JOB_ID" in os.environ
+    if not in_slurm and not all((folder / each).is_dir() for each in ("exclusive", "up")):
+        print(
+            f"error: {folder} is not a site check's probe folder; `spit-bash probe` is run by the tasks "
+            "`spit-bash check-site` submits, not by people",
+            file=sys.stderr,
+        )
+        return 2
     return terminated(paths, timeout) if index >= TASKS else compare(paths, index, timeout)

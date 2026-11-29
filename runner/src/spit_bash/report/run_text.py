@@ -220,10 +220,15 @@ def _moves(moves: tuple[tuple[str, str], ...]) -> str:
     return ", ".join(f"{old} -> {new}" for old, new in moves)
 
 
-def printer(dag: Dag) -> Callable[[Event], None]:
+QUIET_WORDS = frozenset({Word.QUEUED, Word.START, Word.DONE, Word.MOVED, Word.CHECK, Word.CHECKED, Word.SKIP})
+
+
+def printer(dag: Dag, quiet: bool = False) -> Callable[[Event], None]:
     work, width = labels(dag.jobs), id_width(dag.jobs)
 
     def say(job: Job, word: Word, rest: str = "") -> None:
+        if quiet and word in QUIET_WORDS:
+            return
         print(f"  [{job.id:>{width}}] {word.value:7} {name(job, work[job.id])}{rest}", flush=True)
 
     def on_event(event: Event) -> None:
@@ -231,9 +236,11 @@ def printer(dag: Dag) -> Callable[[Event], None]:
             case events.RunsAlone(job, over):
                 print(f"[{job.id}] needs {over}; it will run alone, once no other job is running", flush=True)
             case events.Running(0, 0, _, places):
-                print(_moving_line(places), flush=True)
+                if not quiet:
+                    print(_moving_line(places), flush=True)
             case events.Running():
-                print(_running_line(event), flush=True)
+                if not quiet:
+                    print(_running_line(event), flush=True)
             case events.Queued(job, task):
                 say(job, Word.QUEUED, f": Slurm task {task}")
             case events.Retrying(job, attempt, why, resources):

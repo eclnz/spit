@@ -21,7 +21,7 @@ from .reuse.evidence import Compare
 from .state.store import Store
 from .execute.options import Options
 from .report import run_text, status as status_report
-from .report.plan_text import adoption_line
+from .report.plan_text import adoption_lines
 from . import clean, confirm, release, runs, tools
 from .slurm import node, probe, site
 from .slurm.controller import set_up_path
@@ -81,6 +81,21 @@ HELP = {
     "without a DAG; exits 1 when something needs attention",
 }
 
+SUMMARY = {
+    Action.PLAN: "say which jobs would run, check, skip or block",
+    Action.EXPLAIN: "explain why one job runs, skips or is blocked",
+    Action.RUN: "run every job that is not current or blocked",
+    Action.ADOPT: "record existing outputs as current, without running",
+    Action.ACCEPT_TOOLS: "accept upgraded tools without rerunning current jobs",
+    Action.LOG: "list each chosen job's logs, newest first",
+    Action.PRUNE: "remove old run folders, keeping current outputs' logs",
+    Action.RESTORE: "put back the outputs a run replaced",
+    Action.CLEAN: "list, or delete, files the DAG does not explain",
+    Action.CHECK_SITE: "test a Slurm cluster before a run trusts it",
+    Action.RELEASE: "release Slurm reservations the runner cannot verify",
+    Action.STATUS: "say what the runner's folder holds and what needs you",
+}
+
 FOLDER_ONLY = (Action.CHECK_SITE, Action.RELEASE, Action.STATUS, Action.PRUNE, Action.RESTORE)
 WHOLE = {
     Action.CHECK_SITE: "checks the site, not jobs",
@@ -106,7 +121,7 @@ def _parser() -> argparse.ArgumentParser:
     subcommands = parser.add_subparsers(required=True)
     for action in Action:
         command = subcommands.add_parser(
-            action.value, help=HELP[action], description=HELP[action], formatter_class=argparse.RawTextHelpFormatter
+            action.value, help=SUMMARY[action], description=HELP[action], formatter_class=argparse.RawTextHelpFormatter
         )
         command.set_defaults(action=action)
         if action is Action.EXPLAIN:
@@ -260,12 +275,22 @@ def _parser() -> argparse.ArgumentParser:
                 action="store_true",
                 help="open review and screen gates for this run; artifact checks still run",
             )
+        if action is Action.ADOPT:
+            command.add_argument("--verbose", action="store_true", help="list every job (default: counts)")
         if action in (Action.PLAN, Action.RUN):
             command.add_argument(
                 "--verbose",
                 action="store_true",
                 help="list every job, current ones too, and with `run` each job that did not run\n"
                 "(default: counts, and a line for each cause that blocks jobs)",
+            )
+        if action in (Action.PLAN, Action.RUN):
+            command.add_argument(
+                "-q",
+                "--quiet",
+                action="store_true",
+                help="leave out spit's notes and, with `run`, a line for each job that starts or\n"
+                "finishes; failures, warnings and the summary are still printed",
             )
         if action is Action.PLAN:
             command.add_argument("--json", action="store_true", help="print the plan as JSON")
@@ -345,7 +370,7 @@ def _parser() -> argparse.ArgumentParser:
             )
     job = subcommands.add_parser(
         "job",
-        help="run one task of a Slurm batch, as a Slurm job does; not for people to run",
+        help="run one Slurm batch task; for Slurm, not people",
         description="Run task INDEX of the batch file BATCH, which a run with --executor slurm "
         "wrote, and write its result file.",
     )
@@ -354,7 +379,7 @@ def _parser() -> argparse.ArgumentParser:
     job.add_argument("index", metavar="INDEX")
     check = subcommands.add_parser(
         "probe",
-        help="run one task of the site check, as a Slurm job does; not for people to run",
+        help="run one site check task; for Slurm, not people",
         description="Run task INDEX of the site check in FOLDER, which `spit-bash check-site` "
         "made, and write what this node found there.",
     )
@@ -420,11 +445,16 @@ def _read_dag(args: argparse.Namespace) -> tuple[str, str | None]:
     if args.partial:
         command.append("--partial")
     try:
-        result = subprocess.run(command, stdout=subprocess.PIPE, text=True)
+        quiet = getattr(args, "quiet", False)
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE if quiet else None, text=True)
     except OSError as exc:
         raise DagError(
             f"cannot run `{args.spit}`: {exc.strerror}; put spit on PATH, or pass --spit or set SPIT"
         ) from exc
+    if quiet:
+        for line in result.stderr.splitlines():
+            if result.returncode != 0 or not line.startswith("note: "):
+                print(line, file=sys.stderr)
     if result.returncode != 0:
         raise DagError(f"`spit dag` exited with status {result.returncode}")
     return result.stdout, None if scan else args.root
@@ -573,6 +603,7 @@ def _planning_command(args: argparse.Namespace, selected: Selected, run: runs.Ru
         remove_leftovers=args.remove_leftovers,
         confirm_replacements=not args.yes and args.files[0] != "-",
         ask_over=args.ask_over,
+        quiet=args.quiet,
     )
 
 
@@ -705,8 +736,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(line, file=sys.stderr)
         if args.action is Action.ADOPT:
             adoptions = adopt(dag, state)
-            for adoption in adoptions:
-                print(adoption_line(adoption))
+            for line in adoption_lines(adoptions, args.verbose):
+                print(line)
             return 0
         if args.action is Action.LOG:
             jobs = [job for job in dag.jobs if not selection or job.id in selected.matched_ids]
