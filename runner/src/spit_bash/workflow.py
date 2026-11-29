@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import signal
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from .execute.job import prune_emptied
 from .execute.options import Options
 from .execute.scheduler import Result, execute
 from .leftovers import Leftover, leftovers, lines as leftover_lines, remove as remove_leftovers
-from .model import Dag, DagError, Layout
+from .model import Admission, Dag, DagError, Layout
 from .plan import Decision, Status, explained, plan, writes
 from .report import run_text
 from .report.causes import decided
@@ -67,6 +68,7 @@ class RunCommand:
     remove_leftovers: bool
     confirm_replacements: bool
     ask_over: float
+    refresh: Callable[[], Dag] | None = None
 
 
 PlanningCommand = PlanCommand | ExplainCommand | RunCommand
@@ -327,16 +329,21 @@ def _finish_run(
         print(note, file=sys.stderr)
     for line in run_text.replaced_lines(run):
         print(line, file=sys.stderr)
+    after = command.refresh() if command.refresh is not None else everything
+    gated = {job.id for job in after.gated}
     gates = {
-        status.value: sum(result.settled is status for result in results)
-        + sum(job.status.name.lower() == status.value for job in everything.gated)
+        status.value: sum(result.settled is status and result.job.id not in gated for result in results)
+        + sum(job.status.name.lower() == status.value for job in after.gated)
         for status in (Status.HELD, Status.REJECTED)
     }
     print(run_text.summary_line(summary, gates[Status.HELD.value], gates[Status.REJECTED.value]), file=sys.stderr)
-    reviews = review_reports(everything, decisions, results)
+    released = {job.id for job in everything.gated if job.status is Admission.HELD} - gated
+    if released:
+        print(run_text.released_note(len(released)), file=sys.stderr)
+    reviews = review_reports(after, decisions, results)
     failed = bool(summary.failed or summary.not_run)
     try:
-        created = prepare_sheets(everything, reviews, decisions)
+        created = prepare_sheets(after, reviews, decisions)
     except DagError as exc:
         print(f"error: {exc}", file=sys.stderr)
         failed = True

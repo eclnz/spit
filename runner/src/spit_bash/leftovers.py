@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from .files import stamp, stored
 from .model import Dag, DagError
+from .reuse.identity import claimed_keys
 from .schedule import size
 from .state.record import Record
 from .state.store import StateWrite
@@ -23,7 +24,7 @@ class Leftover:
 def leftovers(
     everything: Dag, records: dict[str, Record], rerunning: frozenset[str] = frozenset()
 ) -> tuple[Leftover, ...]:
-    claimed = {job.work.key for job in everything.jobs}
+    claimed = claimed_keys(everything)
     used = {path for job in everything.jobs for path in (*job.input_paths, *job.output_paths)}
     used.update(everything.external_inputs)
     used.update(path for job in everything.gated for path in job.outputs)

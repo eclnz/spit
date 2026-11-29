@@ -33,8 +33,6 @@ from .workflow import ExplainCommand, PlanCommand, PlanningCommand, PlanningOpti
 SPIT_SUFFIXES = (".spitin", ".spit", ".spitout")
 UNITS = {"K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
 
-DEFAULT = Layout(Path("ROOT") / ".spit-bash")
-
 FILES_HELP = """\
 what to run: a .spitdag (or - for one on stdin), or what `spit dag` takes,
 which spit-bash then runs for you: a .spitin recipe, a .spit pipeline and
@@ -196,7 +194,7 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument(
             "--dir",
             metavar="DIR",
-            help=f"the runner's folder, which holds its state and job logs (default: {DEFAULT.folder})",
+            help="the runner's folder, which holds its state and job logs (default: .spit-bash under the output root)",
         )
         if action in PLANS:
             command.add_argument("--force", action="store_true", help="rerun selected command jobs even if current")
@@ -594,7 +592,7 @@ def _clean(args: argparse.Namespace, dag: Dag, selection: Selection, layout: Lay
     )
     found = clean.strays(dag, folder, kept)
     shown = dag.outputs if folder.is_relative_to(dag.outputs) else dag.root
-    for line in clean.lines(found, folder, shown, args.yes):
+    for line in clean.lines(found, folder, shown, args.yes, args.folder):
         print(line)
     if not args.yes:
         return 0
@@ -619,9 +617,8 @@ def _runs(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             raise DagError(f"no runner's folder at {layout.folder}")
         state = Store(layout.state, write=True)
         if args.action is Action.PRUNE:
-            removed, logs = runs.prune(layout.runs, args.keep_runs, state.jobs)
-            kept = f", keeping {logs} log{'' if logs == 1 else 's'} of current outputs" if logs else ""
-            print(f"removed {removed} run folder{'' if removed == 1 else 's'}{kept}", file=sys.stderr)
+            pruned = runs.prune(layout.runs, args.keep_runs, state.jobs)
+            print(run_text.pruned_line(pruned, len(runs.history(layout.runs))), file=sys.stderr)
             return 0
         source = layout.runs / args.run
         if not source.is_dir():
@@ -684,7 +681,7 @@ def main(argv: list[str] | None = None) -> int:
             if current is not everything:
                 everything = current
                 selected = select(everything, selection, no_upstream=no_upstream)
-        total = len(everything.jobs)
+        total = len(everything.jobs) + len(everything.gated)
         dag = selected.dag
         if selection:
             needed = f", and {selected.needed} they need" if selected.needed else ""
@@ -724,7 +721,18 @@ def main(argv: list[str] | None = None) -> int:
             if args.action is Action.RUN:
                 run = runs.start(layout.runs, runs.stamp())
                 stack.enter_context(runs.Recording(run))
-            return plan_or_run(_planning_command(args, selected, run), dag, everything, selection, state, layout)
+            command = _planning_command(args, selected, run)
+            if isinstance(command, RunCommand) and source is not None and everything.reviews:
+                reviewed = source
+                force = selected.matched_ids if args.force else False
+                compare = Compare(args.compare)
+                command = replace(
+                    command,
+                    refresh=lambda: _current_reviews(
+                        reviewed, load_dag(io.StringIO(reviewed[0]), reviewed[1]), state, force, compare
+                    ),
+                )
+            return plan_or_run(command, dag, everything, selection, state, layout)
     except (DagError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

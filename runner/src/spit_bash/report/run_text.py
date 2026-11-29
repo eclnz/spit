@@ -331,6 +331,25 @@ def varied_notes(results: tuple[Result, ...]) -> list[str]:
     ]
 
 
+def pruned_line(pruned: runs.Pruned, remaining: int) -> str:
+    line = f"removed {_count(pruned.removed, 'run folder')}"
+    if pruned.trimmed:
+        line += (
+            f", and trimmed {_count(pruned.trimmed, 'older run folder')} to the "
+            f"{_count(pruned.logs, 'log')} of current outputs {'it holds' if pruned.trimmed == 1 else 'they hold'}, "
+            f"so {remaining} remain"
+        )
+    return line
+
+
+def released_note(count: int) -> str:
+    return (
+        f"{_count(count, 'job')} held as this run started no longer "
+        f"{'waits' if count == 1 else 'wait'} for a review, as what it reads came out as it was judged; "
+        "run again to run what needs it"
+    )
+
+
 def moved_note() -> str:
     return (
         "outputs were moved to the paths the pipeline now gives them; a tool that wrote those paths into "

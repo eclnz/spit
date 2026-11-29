@@ -115,6 +115,52 @@ class ReviewTests(unittest.TestCase):
         self.run_saved(dag, "--product", "total")
         self.assertEqual((self.root / "total.txt").read_text(), "01\n")
 
+    def chain(self):
+        dag = self.saved()
+        self.run_saved(dag)
+        with self.csv.open(newline="") as source:
+            reader = csv.DictReader(source)
+            header = reader.fieldnames
+            rows = list(reader)
+        for row in rows:
+            row["verdict"] = "pass"
+        with self.csv.open("w", newline="") as output:
+            writer = csv.DictWriter(output, header)
+            writer.writeheader()
+            writer.writerows(rows)
+        self.run_saved(dag)
+        self.assertEqual((self.root / "last/01.txt").read_text(), "01\n")
+        return dag
+
+    def test_a_reviewed_output_made_again_unchanged_keeps_its_verdict_in_the_summary(self):
+        dag = self.chain()
+        (self.root / "work/01.txt").write_text("edited by hand\n")
+        report = self.run_saved(dag)
+        self.assertIn("gates held", report)
+        summary = next(line for line in report.splitlines() if " done, " in line)
+        self.assertNotIn("held for review", summary)
+        self.assertIn("2 jobs held as this run started no longer wait for a review", report)
+        self.assertNotIn("ready to inspect", report)
+        _, out, _ = call("plan", dag)
+        self.assertIn("are current", out)
+
+    def test_a_held_jobs_outputs_are_not_left_over_while_a_move_waits_for_review(self):
+        dag = self.chain()
+        pipeline = PIPELINE.replace("path made: work/{sub}.txt", "path made: moved/{sub}.txt").replace(
+            "path last: last/{sub}.txt", "path last: moved_last/{sub}.txt"
+        )
+        dag = self.saved(pipeline)
+        code, _, err = call("plan", dag, "--move-files")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("left over", err)
+
+    def test_log_counts_the_jobs_a_review_holds(self):
+        dag = self.saved()
+        self.run_saved(dag)
+        code, _, err = call("log", dag, "--product", "last")
+        self.assertEqual(code, 0, err)
+        self.assertIn("chose 2 of 7 jobs", err)
+
     def test_changed_review_inputs_require_a_fresh_verdict(self):
         pipeline = (
             QC_PIPELINE.replace("source raw : Text [sub]", "source raw : Text [sub]\nsource labels : Text [sub]")

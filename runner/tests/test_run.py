@@ -172,7 +172,7 @@ class RunTests(unittest.TestCase):
 
             source.write_text("changed")
             decisions, results = run(dag, state_at(root))
-            self.assertEqual(decisions[0].cause, Cause(Why.INPUT_CHANGED))
+            self.assertEqual(decisions[0].cause, Cause(Why.INPUT_CHANGED, ("source.txt",)))
             self.assertFalse(any(error(r) for r in results))
             self.assertEqual((root / "final.txt").read_text(), "CHANGED!")
 

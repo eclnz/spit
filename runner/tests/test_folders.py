@@ -98,7 +98,7 @@ class FolderTests(unittest.TestCase):
 
             (root / "pages/part/2.txt").write_text("three")
             decisions, results = run(dag, state_at(root))
-            self.assertEqual(decisions[0].cause, Cause(Why.INPUT_CHANGED))
+            self.assertEqual(decisions[0].cause, Cause(Why.INPUT_CHANGED, ("pages",)))
             self.assertEqual((root / "book.txt").read_text(), "ONE THREE")
 
     def test_clears_a_folder_an_earlier_run_left(self):
