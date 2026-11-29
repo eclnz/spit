@@ -69,7 +69,7 @@ For Slurm, use `--executor slurm --profile cluster.toml`. The [cluster instructi
 
 Commands run from the output root. The runner creates output directories, runs input checks and `verify`, executes commands, then checks that every declared output exists and passes its output checks. Seeded folders start as copies of their specified input.
 
-A missing program, source or required script blocks work. On a saved DAG, `run --partial` runs unblocked work and still reports blocked jobs. With recipe or pipeline input it also requests partial compilation, which the current compiler does not support; use a saved DAG for this execution option.
+A missing program, source or required script blocks work. On a saved DAG, `run --partial` runs unblocked work and still reports blocked jobs. SPIT still plans the whole dataset.
 
 If a command fails, downstream jobs do not start. Failed attempts normally remove their new declared outputs and restore the prior copies. Failure before command execution leaves existing outputs in place. Use `--keep-failed` to inspect files from a failed command, and consult its log before retrying.
 

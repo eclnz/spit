@@ -103,7 +103,7 @@ Each output that could not be produced has its identity and the input gaps that 
 {"identity": "report[store=s07]", "reasons": ["input `weeks` needs revenue[store=s07,week=2026-W36], which cannot be produced"]}
 ```
 
-`dag --partial` fills this array while keeping every complete job. Plain `dag` fails if any output would be left out. A reason about a step that a call to an [operation carried out by steps](guide/pipelines.md#composite-operations) made starts with the call, as ``in `m, t = L::summarise(...)`: ``. The reasons are the same kinds shown by `spit artifacts`: a missing or ambiguous input, a collection below `@min`, or an input artifact whose job cannot be completed. A job whose `many` input has a member that cannot be produced is left out too, so a partial plan never runs an aggregate over fewer members than it names.
+`dag` fails rather than leave an output out, so a plan it writes holds an empty `left_out`. A runner reads the array as listed here.
 
 ## Reviews
 
@@ -189,7 +189,7 @@ Each of a job's `commands` is an object:
 
 Most jobs have one command. A [command of several lines](guide/operations.md#several-commands-in-one-job) gives a job one for each line, in the order written. Run them in that order, each once the one before it exits with status 0. When one fails, the job fails, and the commands after it do not run; report which, by its place from 1, as in `command 2 exited with status 1`.
 
-A command's `command`, as a `verify` command and a check's, is a list of arguments, and each argument is a list of parts, joined with nothing between them. A part is either literal text, a JSON string, or an artifact's path, `{"path": P}` with `P` the artifact's `path`. The template `tool --in={raw} -o {@output}` becomes:
+A command's `command`, as a `verify` command and a check's, is a list of arguments, and each argument is a list of parts, joined with nothing between them. A part is either literal text, a JSON string, or an artifact's path, `{"path": P}` with `P` the artifact's `path`. The template `tool --in={raw} -o {output}` becomes:
 
 ```json
 [["tool"], ["--in=", {"path": "in/1.txt"}], ["-o"], [{"path": "out/1.txt"}]]
@@ -205,7 +205,7 @@ That is four arguments: `tool`, `--in=in/1.txt`, `-o` and `out/1.txt`. A `many` 
 
 Use the `dir` or `stem` text as the part, as a `path` part is used. Version 4 added these two parts; a reader written for version 3 does not know them.
 
-`{@here}` in a template, the folder of the file that declares the operation, becomes a `here` part holding that folder relative to `pipeline_folder`, `""` for `pipeline_folder` itself:
+`{HERE()}` in a template, the folder of the file that declares the operation, becomes a `here` part holding that folder relative to `pipeline_folder`, `""` for `pipeline_folder` itself:
 
 ```json
 [["python3"], [{"here": "libs"}, "/scripts/table.py"]]
@@ -215,7 +215,7 @@ Use `pipeline_folder`, then `/` and the part's text unless it is empty, as the p
 
 ### Numbers read from files
 
-`@scalar(tr, min=5)` in a template, the number in an input's file, becomes a `scalar` part holding the file's path and the bounds, with `null` for one not given:
+`{SCALAR(tr, min: 5)}` in a template, the number in an input's file, becomes a `scalar` part holding the file's path and the bounds, with `null` for one not given:
 
 ```json
 [["oxford_asl"], ["--tr"], [{"scalar": "derivatives/tr/sub=01.txt", "min": 5, "max": null}]]
@@ -262,7 +262,7 @@ The path in a `member` argument must match the artifact at its declared port and
 
 A job's optional `missing` array gives each deferred input gap as a `message` and a `member` key. The key is a tuple of the collection's varied values, or `null` for a gap on the whole job. A gap blocks admitted work when its member is required.
 
-`@join(images)` and `@list(images)` in a template become a `join` or `list` part. Each carries the port position and paths in collection order. `@join(images.run)` gives `join_values` in place of `join` and holds the dimension values:
+`{JOIN(images)}` and `{LIST(images)}` in a template become a `join` or `list` part. Each carries the port position and paths in collection order. `{JOIN(VALUE(images, dim: run))}` gives `join_values` in place of `join` and holds the dimension values:
 
 ```json
 [["--inputs=", {"join": ["in/run=2.nii.gz", "in/run=10.nii.gz"], "separator": ",", "port": 0}], ["--file-list"], [{"list": ["in/run=2.nii.gz", "in/run=10.nii.gz"], "port": 0}]]
@@ -270,11 +270,9 @@ A job's optional `missing` array gives each deferred input gap as a `message` an
 
 Each path names one of the job's inputs. A `join` part's text is each path, resolved against its artifact's root as a `path` part's is, joined with the separator; a path holding a nonempty separator cannot be split apart again, so refuse the job. A `list` part's text is the path of a file that holds each path, made absolute, followed by a newline, in order; an empty list is an empty file. Write the file when the job starts, before its `verify` commands, give the same file to every command and `verify` command of the job that names the same paths, and remove it when the job ends, whether it succeeds, fails or is cancelled. Neither part is a check's, a program or a redirection. The file's own path is not part of the work: see [Identifying work](#identifying-work). Version 15 added these parts.
 
-`@join(images.run)`, of a dimension's values, is literal text in the DAG.
-
 ### Standard input and output
 
-A command written `wc -l < {table} > {@output}` reads an input on its standard input and writes an output on its standard output. It names the two files in `stdin` and `stdout`, and its `command` holds only the program and its arguments:
+A command written `wc -l < {table} > {output}` reads an input on its standard input and writes an output on its standard output. It names the two files in `stdin` and `stdout`, and its `command` holds only the program and its arguments:
 
 ```json
 "commands": [{"command": [["wc"], ["-l"]], "stdin": "in/sheet=a.tsv", "stdout": "out/lines/sheet=a.txt"}]
@@ -302,7 +300,7 @@ The output is otherwise like any other: it must exist once the job's commands su
 - `memory` is a whole number of bytes, at most 2^53, or `null` when the operation claims none.
 - Start a job only when the cores and memory it needs are free beside those of the jobs already running, and count them as taken until its `"after"` checks finish. A job that needs more than the backend has in all cannot be started that way: refuse it, or run it alone, as the backend chooses.
 - `memory` is the most each of the job's `verify` commands and `commands` may hold, together with every process it starts. A backend may stop a job that holds more, and report it as failed. Treat `null` as needing none and setting no limit.
-- A command holds the number of cores where the pipeline asked for it, with `{@cores}`, as `["-t"], ["8"]` above, so the tool uses what it was given; a backend changes nothing in `commands`.
+- A command holds the number of cores where the pipeline asked for it, with `{CORES()}`, as `["-t"], ["8"]` above, so the tool uses what it was given; a backend changes nothing in `commands`.
 
 `cores` and `memory` say how to schedule the job, not what it makes, so a backend that identifies a job's work leaves them out.
 
