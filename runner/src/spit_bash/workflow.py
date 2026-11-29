@@ -4,15 +4,17 @@ import asyncio
 import contextlib
 import signal
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import confirm, runs, tools
 from .cause import Why
+from .execute.job import prune_emptied
 from .execute.options import Options
 from .execute.scheduler import Result, execute
 from .leftovers import Leftover, leftovers, lines as leftover_lines, remove as remove_leftovers
-from .model import Dag, DagError, Layout
+from .model import Admission, Dag, DagError, Layout
 from .plan import Decision, Status, explained, plan, writes
 from .report import run_text
 from .report.causes import decided
@@ -24,7 +26,7 @@ from .report.reviews import review_json, review_lines, review_reports
 from .report.summary import Summary, left_out
 from .reuse.evidence import Compare
 from .reuse.relabel import relabel
-from .review_sheets import prepare_sheets
+from .review_sheets import Prepared, prepare_sheets
 from .schedule import over_memory
 from .selection import ForceSelection, Selection
 from .slurm import calllog, site
@@ -66,6 +68,8 @@ class RunCommand:
     remove_leftovers: bool
     confirm_replacements: bool
     ask_over: float
+    refresh: Callable[[], Dag] | None = None
+    quiet: bool = False
 
 
 PlanningCommand = PlanCommand | ExplainCommand | RunCommand
@@ -190,11 +194,19 @@ def _prepare_plan(
         for line in listing(dag, decisions, command.verbose):
             print(line)
         if isinstance(command, PlanCommand):
-            for line in review_lines(review_reports(everything, decisions)):
+            for line in review_lines(review_reports(everything, decisions), verbose=command.verbose):
                 print(line)
     if movable:
         print(move_hint(movable), file=sys.stderr)
-    found = () if everything.left_out else leftovers(everything, state.jobs)
+    judged = {path for review in everything.reviews for path in review.judged}
+    remade = sum(
+        decision.status in (Status.RUN, Status.MAYBE) and not judged.isdisjoint(decision.job.output_paths)
+        for decision in decisions
+    )
+    if remade:
+        print(run_text.remade_note(remade), file=sys.stderr)
+    rerunning = frozenset(decision.job.work.key for decision in decisions if decision.status is Status.RUN)
+    found = () if everything.left_out else leftovers(everything, state.jobs, rerunning)
     if isinstance(command, PlanCommand):
         for line in leftover_lines(found, command.verbose, False):
             print(line, file=sys.stderr)
@@ -272,7 +284,7 @@ def _run_plan(
                 decisions,
                 state,
                 options,
-                run_text.printer(dag),
+                run_text.printer(dag, command.quiet),
                 decided,
                 make_executor,
                 force=command.planning.forced,
@@ -312,25 +324,51 @@ def _finish_run(
     run_text.report_failures(dag, summary, command.verbose)
     if summary.placed:
         print(run_text.moved_note(), file=sys.stderr)
+        prune_emptied(
+            dag,
+            (
+                old
+                for decision in decisions
+                if decision.status is Status.PLACE and decision.placement is not None
+                for old, _ in decision.placement.moves
+            ),
+        )
     for note in run_text.varied_notes(results):
         print(note, file=sys.stderr)
     for line in run_text.replaced_lines(run):
         print(line, file=sys.stderr)
+    after = command.refresh() if command.refresh is not None else everything
+    gated = {job.id for job in after.gated}
     gates = {
-        status.value: sum(result.settled is status for result in results)
-        + sum(job.status.name.lower() == status.value for job in everything.gated)
+        status.value: sum(result.settled is status and result.job.id not in gated for result in results)
+        + sum(job.status.name.lower() == status.value for job in after.gated)
         for status in (Status.HELD, Status.REJECTED)
     }
-    print(run_text.summary_line(summary, gates[Status.HELD.value], gates[Status.REJECTED.value]), file=sys.stderr)
-    reviews = review_reports(everything, decisions, results)
+    rejected_paths = {target.path for review in after.reviews for target in review.targets if target.rejected}
+    outcome = {result.job.id: result.settled for result in results}
+    current_rejected = sum(
+        (outcome.get(decision.job.id) or decision.status) is Status.SKIP
+        and not rejected_paths.isdisjoint(decision.job.output_paths)
+        for decision in decisions
+    )
+    print(
+        run_text.summary_line(summary, gates[Status.HELD.value], gates[Status.REJECTED.value], current_rejected),
+        file=sys.stderr,
+    )
+    released = {job.id for job in everything.gated if job.status is Admission.HELD} - gated
+    if released:
+        print(run_text.released_note(len(released)), file=sys.stderr)
+    reviews = review_reports(after, decisions, results)
     failed = bool(summary.failed or summary.not_run)
     try:
-        created = prepare_sheets(everything, reviews, decisions)
+        prepared = prepare_sheets(after, reviews, decisions, layout.folder)
     except DagError as exc:
         print(f"error: {exc}", file=sys.stderr)
         failed = True
-        created = set()
-    for line in review_lines(reviews, after_run=True, created=created):
+        prepared = Prepared(set(), {})
+    for line in review_lines(
+        reviews, after_run=True, created=prepared.created, added=prepared.added, verbose=command.verbose
+    ):
         print(line, file=sys.stderr)
     if command.planning.slurm and controller is not None:
         for line in controller.short_lines(results, state.jobs, run.name):

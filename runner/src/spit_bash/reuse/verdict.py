@@ -29,7 +29,9 @@ def verdict(found: Evidence) -> Verdict:
     if found.work_changed:
         return Verdict(Standing.STALE, Cause(Why.WORK_CHANGED, parts=found.parts))
     if changed(found.inputs):
-        return Verdict(Standing.STALE, Cause(Why.INPUT_CHANGED))
+        return Verdict(
+            Standing.STALE, Cause(Why.INPUT_CHANGED, tuple(diff.path for diff in found.inputs if diff.changed))
+        )
     if changed(found.outputs):
         return Verdict(Standing.STALE, Cause(Why.OUTPUT_CHANGED))
     refreshed = records.refreshed(record, found.job, found.now)

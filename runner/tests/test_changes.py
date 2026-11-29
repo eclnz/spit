@@ -10,6 +10,7 @@ from support import UPPER, document, job_entry
 
 SOURCE = Path(__file__).resolve().parents[1] / "src"
 FAILS = "raise SystemExit(1)"
+JOINS = "from pathlib import Path; import sys; Path(sys.argv[-1]).write_text(''.join(Path(p).read_text() for p in sys.argv[1:-1]))"
 
 
 class ChangeSummaryTests(unittest.TestCase):
@@ -27,6 +28,9 @@ class ChangeSummaryTests(unittest.TestCase):
             for number, (name, script) in enumerate(zip(names, scripts), 1)
         ]
         data = document(self.root, jobs, names)
+        self.save(data)
+
+    def save(self, data):
         artifacts = list(data["external_inputs"])
         artifacts += [a for job in data["jobs"] for port in job["inputs"].values() for a in port]
         for artifact in artifacts:
@@ -87,6 +91,13 @@ class ChangeSummaryTests(unittest.TestCase):
         self.spit_bash("run")
         (self.root / "reference.txt").write_text("edited\n")
         self.assertEqual(self.summary(), "since the last run: 1 reference changed")
+
+    def test_only_the_input_that_changed_is_named(self):
+        names = ["reference.txt", "sample.txt"]
+        self.save(document(self.root, [job_entry(1, names, "both-output.txt", JOINS)], names))
+        self.assertIn("1 done", self.spit_bash("run"))
+        (self.root / "sample.txt").write_text("edited\n")
+        self.assertEqual(self.summary(), "since the last run: 1 measurement changed")
 
 
 if __name__ == "__main__":

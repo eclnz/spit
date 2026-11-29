@@ -95,5 +95,6 @@ Each run keeps its plan, logs, summary and replaced outputs under `.spit-bash/ru
 - `prune --keep-runs N` removes older run history while retaining logs needed by current outputs.
 - `clean DAG FOLDER` previews paths the DAG does not explain. It deletes only with `--yes`. Use an output-only folder; a source-containing folder is refused.
 - `run --no-keep-replaced` avoids retaining replaced output copies.
+- `run --remove-leftovers` deletes outputs at paths the pipeline no longer writes, when they are as the run that made them left them.
 
 Use one record directory per output root and one active run per record. The runner locks its record to prevent concurrent updates.

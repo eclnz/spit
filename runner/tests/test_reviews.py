@@ -628,6 +628,190 @@ product other: copy_raw(raw)
         self.run_saved(dag, "--product", "total")
         self.assertEqual((self.root / "total.txt").read_text(), "01\n")
 
+    def chain(self):
+        dag = self.saved()
+        self.run_saved(dag)
+        with self.csv.open(newline="") as source:
+            reader = csv.DictReader(source)
+            header = reader.fieldnames
+            rows = list(reader)
+        for row in rows:
+            row["verdict"] = "pass"
+        with self.csv.open("w", newline="") as output:
+            writer = csv.DictWriter(output, header)
+            writer.writeheader()
+            writer.writerows(rows)
+        self.run_saved(dag)
+        self.assertEqual((self.root / "last/01.txt").read_text(), "01\n")
+        return dag
+
+    def test_a_reviewed_output_made_again_unchanged_keeps_its_verdict_in_the_summary(self):
+        dag = self.chain()
+        (self.root / "work/01.txt").write_text("edited by hand\n")
+        report = self.run_saved(dag)
+        self.assertIn("gates held", report)
+        summary = next(line for line in report.splitlines() if " done, " in line)
+        self.assertNotIn("held for review", summary)
+        self.assertIn("2 jobs held as this run started no longer wait for a review", report)
+        self.assertNotIn("ready to inspect", report)
+        _, out, _ = call("plan", dag)
+        self.assertIn("are current", out)
+
+    def test_a_held_jobs_outputs_are_not_left_over_while_a_move_waits_for_review(self):
+        dag = self.chain()
+        pipeline = PIPELINE.replace('path: "work/{sub}"', 'path: "moved/{sub}"').replace(
+            'path: "last/{sub}"', 'path: "moved_last/{sub}"'
+        )
+        dag = self.saved(pipeline)
+        code, _, err = call("plan", dag, "--move-files")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("left over", err)
+
+    def test_quiet_leaves_out_spits_notes_and_each_jobs_lines(self):
+        self.saved()
+        recipe = str(self.root / "compiled.spitin")
+        code, out, err = call("run", recipe, "-q")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("note: ", err)
+        self.assertNotIn("] start", out + err)
+        self.assertIn(" done, ", err)
+
+    def test_log_counts_the_jobs_a_review_holds(self):
+        dag = self.saved()
+        self.run_saved(dag)
+        code, _, err = call("log", dag, "--product", "last")
+        self.assertEqual(code, 0, err)
+        self.assertIn("chose 2 of 7 jobs", err)
+
+    def verdicts(self, *words):
+        with self.csv.open(newline="") as source:
+            reader = csv.DictReader(source)
+            header = reader.fieldnames
+            rows = list(reader)
+        for row, word in zip(rows[-len(words) :], words):
+            row["verdict"] = word
+        with self.csv.open("w", newline="") as output:
+            writer = csv.DictWriter(output, header, lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+        return rows
+
+    def test_a_new_sheet_has_plain_line_endings_and_an_old_one_keeps_its_own(self):
+        dag = self.saved()
+        self.run_saved(dag)
+        self.assertNotIn(b"\r", self.csv.read_bytes())
+        self.csv.write_bytes(self.csv.read_bytes().replace(b"\n", b"\r\n"))
+        (self.root / "data/03.txt").write_text("03\n")
+        dag = self.saved()
+        self.run_saved(dag)
+        text = self.csv.read_bytes()
+        self.assertIn(b"made[sub=03]", text)
+        self.assertEqual(text.count(b"\n"), text.count(b"\r\n"))
+
+    def test_moving_a_reviewed_output_keeps_its_verdict(self):
+        dag = self.saved()
+        self.run_saved(dag)
+        self.verdicts("pass", "pass")
+        self.run_saved(dag)
+        before = self.csv.read_bytes()
+        pipeline = PIPELINE.replace('path: "work/{sub}"', 'path: "moved/{sub}"').replace(
+            'path: "last/{sub}"', 'path: "moved_last/{sub}"'
+        )
+        dag = self.saved(pipeline)
+        _, out, _ = call("plan", dag, "--move-files")
+        self.assertIn("4 jobs will move their outputs, 3 jobs are current", out)
+        report = self.run_saved(dag, "--move-files")
+        self.assertNotIn("held", report)
+        self.assertEqual(self.csv.read_bytes(), before)
+        self.assertEqual((self.root / "moved/01.txt").read_text(), "01\n")
+        self.assertEqual((self.root / "moved_last/01.txt").read_text(), "01\n")
+        _, out, _ = call("plan", dag)
+        self.assertIn("are current", out)
+
+    def test_a_verdict_bound_to_the_paths_of_an_earlier_sheet_still_holds(self):
+        from spit_bash.load import load_dag
+        from spit_bash.review_evidence import revisions
+
+        dag = self.saved()
+        self.run_saved(dag)
+        loaded = load_dag(io.StringIO(Path(dag).read_text()), None)
+        with self.csv.open(newline="") as source:
+            reader = csv.DictReader(source)
+            header = reader.fieldnames
+            rows = list(reader)
+        for row in rows:
+            path = "work/" + row["@artifact"].split("=")[1].rstrip("]") + ".txt"
+            row["@revision"] = revisions(loaded, (path,), {})[1]
+            row["verdict"] = "pass"
+        header = [*header[: header.index("verdict")], "@revision", "verdict", "reason"]
+        (self.root / ".spit-bash" / "reviews.json").unlink()
+        with self.csv.open("w", newline="") as output:
+            writer = csv.DictWriter(output, header)
+            writer.writeheader()
+            writer.writerows(rows)
+        before = self.csv.read_bytes()
+        self.run_saved(dag)
+        self.assertEqual(self.csv.read_bytes(), before)
+        self.assertEqual((self.root / "last/01.txt").read_text(), "01\n")
+
+    def test_plan_warns_before_making_again_what_a_review_judged(self):
+        dag = self.saved()
+        self.run_saved(dag)
+        self.verdicts("pass", "fail")
+        self.run_saved(dag)
+        (self.root / "data/01.txt").write_text("changed\n")
+        _, out, err = call("plan", dag)
+        self.assertIn("1 job will make again what a review has judged", err)
+        self.assertIn("where 2 artifacts have a verdict on the last row", out)
+        report = self.run_saved(dag)
+        summary = next(line for line in report.splitlines() if " done, " in line)
+        self.assertIn("(1 made what a review rejected)", summary)
+
+    def test_a_long_list_of_ready_artifacts_is_cut_to_a_few(self):
+        for sub in ("03", "04", "05"):
+            (self.root / f"data/{sub}.txt").write_text(sub + "\n")
+        dag = self.saved()
+        report = self.run_saved(dag)
+        self.assertEqual(report.count("ready to inspect: "), 3)
+        self.assertIn("and 2 more ready to inspect, each with its evidence in", report)
+        self.assertEqual(self.run_saved(dag, "--verbose").count("ready to inspect: "), 5)
+
+    def test_the_sheet_holds_no_revision_and_the_runner_keeps_it(self):
+        dag = self.saved()
+        self.run_saved(dag)
+        self.assertNotIn(b"@revision", self.csv.read_bytes())
+        record = json.loads((self.root / ".spit-bash" / "reviews.json").read_text())
+        self.assertEqual(sorted(record["sheets"][str(self.csv.resolve())]), ["made[sub=01]", "made[sub=02]"])
+
+    def test_losing_the_runners_folder_asks_for_each_verdict_once_more(self):
+        dag = self.saved()
+        self.run_saved(dag)
+        self.verdicts("pass", "pass")
+        self.run_saved(dag)
+        (self.root / ".spit-bash").rename(self.root / "lost")
+        call("adopt", dag)
+        report = self.run_saved(dag)
+        self.assertIn("on the 2 rows this run added", report)
+        rows = list(csv.DictReader(io.StringIO(self.csv.read_text())))
+        self.assertEqual([row["verdict"] for row in rows], ["pass", "pass", "", ""])
+        self.verdicts("pass", "pass")
+        report = self.run_saved(dag)
+        self.assertNotIn("held for review", report)
+
+    def test_a_row_deleted_by_hand_asks_again(self):
+        dag = self.saved()
+        self.run_saved(dag)
+        self.verdicts("pass", "pass")
+        self.run_saved(dag)
+        (self.root / "data/01.txt").write_text("changed\n")
+        self.run_saved(dag)
+        lines = self.csv.read_text().splitlines()
+        self.assertEqual(len(lines), 4)
+        self.csv.write_text("\n".join(lines[:-1]) + "\n")
+        report = self.run_saved(dag)
+        self.assertIn("on the 1 row this run added", report)
+        self.assertFalse((self.root / "last/01.txt").read_text() == "changed\n")
+
     def test_changed_review_inputs_require_a_fresh_verdict(self):
         pipeline = (
             QC_PIPELINE.replace(
@@ -672,7 +856,6 @@ product other: copy_raw(raw)
                 rows = list(csv.DictReader(source))
             self.assertEqual(rows[:2], original)
             self.assertEqual(rows[-1]["@artifact"], "fits[sub=01]")
-            self.assertNotEqual(rows[-1]["@revision"], rows[-2]["@revision"])
             self.assertEqual(rows[-1]["verdict"], "")
             saved = self.csv.read_bytes()
             self.run_saved(dag, "--stage", "analysis")
@@ -786,6 +969,35 @@ review independent: "independent.csv"
         self.assertEqual(code, 1, err)
         self.assertFalse(self.csv.exists())
 
+    def test_a_fit_restored_to_a_judged_revision_keeps_its_verdict(self):
+        dag = self.saved(QC_PIPELINE, reviewed=("fits",))
+        self.run_saved(dag, "--stage", "analysis")
+        with self.csv.open(newline="") as source:
+            reader = csv.DictReader(source)
+            header = reader.fieldnames
+            rows = list(reader)
+        for row in rows:
+            row["verdict"] = "pass"
+        with self.csv.open("w", newline="") as output:
+            writer = csv.DictWriter(output, header)
+            writer.writeheader()
+            writer.writerows(rows)
+        self.run_saved(dag, "--stage", "analysis")
+        cohort = self.root / "total.txt"
+        self.assertEqual(cohort.read_text(), "01\n02\n")
+
+        (self.root / "data/01.txt").write_text("revised fit\n")
+        self.assertIn("gates held 1 job(s)", self.run_saved(dag, "--stage", "analysis"))
+        with self.csv.open(newline="") as source:
+            self.assertEqual(len(list(csv.DictReader(source))), 3)
+
+        (self.root / "data/01.txt").write_text("01\n")
+        self.assertIn("gates held 1 job(s)", self.run_saved(dag, "--stage", "analysis"))
+        self.assertNotIn("gates held", self.run_saved(dag, "--stage", "analysis"))
+        self.assertEqual(cohort.read_text(), "01\n02\n")
+        with self.csv.open(newline="") as source:
+            self.assertEqual(len(list(csv.DictReader(source))), 3)
+
     def test_run_creates_and_extends_a_sheet_of_ready_artifacts(self):
         relative = "qc/human_review.csv"
         (self.root / "recipe.spitin").write_text(f'pipeline: "pipeline.spit"\nroot: "."\nreview made: "{relative}"\n')
@@ -797,10 +1009,9 @@ review independent: "independent.csv"
         report = self.run_saved(dag, "--entity", "sub=01")
         self.assertIn(f"record verdicts in {self.root.resolve() / relative}, created by this run", report)
         header, row = list(csv.reader(io.StringIO(sheet.read_text())))
-        self.assertEqual(header, ["sub", "@artifact", "@evidence", "@revision", "verdict", "reason"])
+        self.assertEqual(header, ["sub", "@artifact", "@evidence", "verdict", "reason"])
         self.assertEqual(row[:3], ["01", "made[sub=01]", str(self.root.resolve() / "work/01.txt")])
-        self.assertRegex(row[3], "^[0-9a-f]{64}$")
-        self.assertEqual(row[4:], ["", ""])
+        self.assertEqual(row[3:], ["", ""])
         row[0] = "1"
         row[-2:] = ["pass", "checked, by QC"]
         with sheet.open("w", newline="") as output:
@@ -812,8 +1023,7 @@ review independent: "independent.csv"
         self.assertEqual(rows[:2], [header, row])
         self.assertEqual(len(rows), 3)
         self.assertEqual(rows[2][:3], ["02", "made[sub=02]", str(self.root.resolve() / "work/02.txt")])
-        self.assertRegex(rows[2][3], "^[0-9a-f]{64}$")
-        self.assertEqual(rows[2][4:], ["", ""])
+        self.assertEqual(rows[2][3:], ["", ""])
         self.assertTrue((self.root / "last/01.txt").exists())
         self.assertFalse((self.root / "last/02.txt").exists())
         populated = sheet.read_bytes()
@@ -866,7 +1076,7 @@ product last: finish(made)
         dag = self.saved(pipeline)
         self.run_saved(dag)
         header, row = list(csv.reader(io.StringIO(self.csv.read_text())))
-        self.assertEqual(header, ["@artifact", "@evidence", "@revision", "verdict", "reason"])
+        self.assertEqual(header, ["@artifact", "@evidence", "verdict", "reason"])
         self.assertEqual(row[0], "made")
         row[-2] = "pass"
         with self.csv.open("w", newline="") as output:

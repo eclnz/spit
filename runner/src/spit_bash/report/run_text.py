@@ -220,10 +220,15 @@ def _moves(moves: tuple[tuple[str, str], ...]) -> str:
     return ", ".join(f"{old} -> {new}" for old, new in moves)
 
 
-def printer(dag: Dag) -> Callable[[Event], None]:
+QUIET_WORDS = frozenset({Word.QUEUED, Word.START, Word.DONE, Word.MOVED, Word.CHECK, Word.CHECKED, Word.SKIP})
+
+
+def printer(dag: Dag, quiet: bool = False) -> Callable[[Event], None]:
     work, width = labels(dag.jobs), id_width(dag.jobs)
 
     def say(job: Job, word: Word, rest: str = "") -> None:
+        if quiet and word in QUIET_WORDS:
+            return
         print(f"  [{job.id:>{width}}] {word.value:7} {name(job, work[job.id])}{rest}", flush=True)
 
     def on_event(event: Event) -> None:
@@ -231,9 +236,11 @@ def printer(dag: Dag) -> Callable[[Event], None]:
             case events.RunsAlone(job, over):
                 print(f"[{job.id}] needs {over}; it will run alone, once no other job is running", flush=True)
             case events.Running(0, 0, _, places):
-                print(_moving_line(places), flush=True)
+                if not quiet:
+                    print(_moving_line(places), flush=True)
             case events.Running():
-                print(_running_line(event), flush=True)
+                if not quiet:
+                    print(_running_line(event), flush=True)
             case events.Queued(job, task):
                 say(job, Word.QUEUED, f": Slurm task {task}")
             case events.Retrying(job, attempt, why, resources):
@@ -306,7 +313,7 @@ def report_failures(dag: Dag, summary: Summary, verbose: bool) -> None:
             print(f"[{result.job.id}] not run: job {result.caused_by} failed", file=sys.stderr)
 
 
-def summary_line(summary: Summary, held: int = 0, rejected: int = 0) -> str:
+def summary_line(summary: Summary, held: int = 0, rejected: int = 0, current_rejected: int = 0) -> str:
     not_run = len(summary.not_run)
     line = (
         f"{summary.done} done, "
@@ -315,7 +322,9 @@ def summary_line(summary: Summary, held: int = 0, rejected: int = 0) -> str:
         + (f"{not_run} not run (an upstream job failed), " if not_run else "")
         + (f"{held} held for review, " if held else "")
         + (f"{rejected} not required, " if rejected else "")
-        + f"{summary.current} current, "
+        + f"{summary.current} current"
+        + (f" ({current_rejected} made what a review rejected)" if current_rejected else "")
+        + ", "
         + (f"{summary.kept} kept (upstream reran with unchanged output), " if summary.kept else "")
         + f"{summary.blocked} blocked"
     )
@@ -329,6 +338,32 @@ def varied_notes(results: tuple[Result, ...]) -> list[str]:
         "what reads it will rerun every time"
         for operation, count in sorted(by_operation.items())
     ]
+
+
+def pruned_line(pruned: runs.Pruned, remaining: int) -> str:
+    line = f"removed {_count(pruned.removed, 'run folder')}"
+    if pruned.trimmed:
+        line += (
+            f", and trimmed {_count(pruned.trimmed, 'older run folder')} to the "
+            f"{_count(pruned.logs, 'log')} of current outputs {'it holds' if pruned.trimmed == 1 else 'they hold'}, "
+            f"so {remaining} remain"
+        )
+    return line
+
+
+def remade_note(count: int) -> str:
+    return (
+        f"{_count(count, 'job')} will make again what a review has judged; a verdict still holds "
+        "for an output that comes out the same, and otherwise the review asks again"
+    )
+
+
+def released_note(count: int) -> str:
+    return (
+        f"{_count(count, 'job')} held as this run started no longer "
+        f"{'waits' if count == 1 else 'wait'} for a review, as what it reads came out as it was judged; "
+        "run again to run what needs it"
+    )
 
 
 def moved_note() -> str:

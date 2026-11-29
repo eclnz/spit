@@ -135,6 +135,19 @@ class CleanTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn("  out/x.txt (1 bytes)", out)
 
+    def test_the_output_root_itself_is_named_as_it_was_given(self):
+        results = self.root / "results"
+        self.data["output_root"] = str(results)
+        for job in self.data["jobs"]:
+            job["outputs"]["output"] = dict(job["outputs"]["output"], under="output_root")
+        self.data["jobs"][1]["inputs"]["input"][0]["under"] = "output_root"
+        self.write()
+        (results / "out").mkdir(parents=True)
+        (results / "out" / "x.txt").write_text("x")
+        code, out, err = call("clean", str(self.dag), str(results))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.splitlines()[0], f"1 path (1 bytes) under {results} that the DAG does not explain:")
+
 
 if __name__ == "__main__":
     unittest.main()

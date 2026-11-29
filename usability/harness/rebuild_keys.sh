@@ -35,6 +35,8 @@ resolve() { # name, recipe, spitdag: resolve the key, or say why it cannot
 
 for S in "$TMP"/scenarios/*/; do
   name=$(basename "$S"); W=$TMP/$name
+  # An end-to-end scenario, such as s7-air, has no key: its participant designs the pipeline.
+  [ -d "$S/key" ] || continue
   cp -r "$S/data" "$W"; cp "$S"/key/*.spit* "$W"/ 2>/dev/null || true
   rm -f "$W/expected.spitdag"
   resolve "$name" "$W/dataset.spitin" "$TMP/$name.spitdag" &&

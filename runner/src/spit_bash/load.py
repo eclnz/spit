@@ -7,11 +7,11 @@ import os
 from dataclasses import replace
 from itertools import chain
 from pathlib import Path, PurePosixPath
-from typing import Iterable, Iterator, TextIO
+from typing import Iterable, Iterator, Mapping, TextIO
 
 from pydantic import ValidationError
 
-from . import calculation, gates, lists, scalars, schema, tools
+from . import calculation, gates, lists, review_record, scalars, schema, tools
 from .model import Artifact, Check, Dag, DagError, GatedJob, Job, Kind, Port, Run, Side
 from .reuse import identity
 from .screening import BoundScreen, ScreenPlan, screen_attachments
@@ -345,17 +345,26 @@ def load_dag(
     *,
     bypass_verdicts: bool = False,
     stale_review_makers: frozenset[int] = frozenset(),
+    runner_folder: Path | None = None,
+    moved: Mapping[str, str] | None = None,
 ) -> Dag:
     enabled = gc.isenabled()
     gc.disable()
     try:
-        return _load(source, root_override, bypass_verdicts, stale_review_makers)
+        return _load(source, root_override, bypass_verdicts, stale_review_makers, runner_folder, moved)
     finally:
         if enabled:
             gc.enable()
 
 
-def _load(source: TextIO, root_override: str | None, bypass_verdicts: bool, stale_review_makers: frozenset[int]) -> Dag:
+def _load(
+    source: TextIO,
+    root_override: str | None,
+    bypass_verdicts: bool,
+    stale_review_makers: frozenset[int],
+    runner_folder: Path | None = None,
+    moved: Mapping[str, str] | None = None,
+) -> Dag:
     try:
         document = SpitDag.model_validate_json(source.read())
     except (ValidationError, UnicodeError) as exc:
@@ -412,7 +421,15 @@ def _load(source: TextIO, root_override: str | None, bypass_verdicts: bool, stal
     reviews = (
         gates.ReviewDecisions({}, (), {}, {})
         if bypass_verdicts or not document.reviews
-        else gates.read_reviews(document, screened, producers_of, paths, stale_review_makers)
+        else gates.read_reviews(
+            document,
+            screened,
+            producers_of,
+            paths,
+            stale_review_makers,
+            review_record.read(runner_folder or paths.layout.folder),
+            moved,
+        )
     )
     pending: dict[str, set[int]] = {"before": set(), "after": set()}
     for job_id, entries in attachments.items():
