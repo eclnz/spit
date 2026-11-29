@@ -1,6 +1,6 @@
 # The `.spitdag` format
 
-A `.spitdag` is what `spit dag -o` writes and `spit dag --json` prints: every job a pipeline resolves to over one dataset, each with its files and its commands. A backend that runs the jobs reads nothing else: no pipeline, path rule or command template. SPIT writes version 19 for plans with declared review evidence and version 18 otherwise. `spit --dag-version` prints its latest format version. Use `spit dag --commands` for a readable view of the same commands.
+A `.spitdag` is what `spit dag` prints, or writes with `-o`: every job a pipeline resolves to over one dataset, each with its files and its commands. A backend that runs the jobs reads nothing else: no pipeline, path rule or command template. SPIT writes version 19. `spit-bash --dag-version` prints the latest version the runner reads, and `spit-bash plan --verbose` gives a readable view of the jobs.
 
 ## Document
 

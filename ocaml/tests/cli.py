@@ -17,18 +17,60 @@ def work(document):
     }
 
 
-def run(*arguments, success=True):
+def run(*arguments, success=True, status=None):
     result = subprocess.run([str(compiler), *map(str, arguments)], capture_output=True, text=True, check=False)
     assert (result.returncode == 0) == success, (arguments, result.stdout, result.stderr)
+    assert status is None or result.returncode == status, (arguments, result.returncode, result.stderr)
+    return result
+
+
+def mistake(*arguments, says, usage):
+    result = run(*arguments, success=False, status=2)
+    lines = result.stderr.splitlines()
+    assert result.stdout == "" and lines[0] == f"spit: {says}", (arguments, result.stderr)
+    assert lines[1] == f"usage: {usage}", (arguments, result.stderr)
     return result
 
 
 version = (repository / "VERSION").read_text().strip()
-assert run("--version").stdout == f"spit {version}\n"
+assert run("--version").stdout == run("-V").stdout == f"spit {version}\n"
 assert "spit dag" in run("--help").stdout
-run("absent", success=False)
-run("check", "missing.spit", success=False)
-run("check", "missing.spit", "--json", success=False)
+for arguments in (["check", "--help"], ["check", "x.spit", "-h"]):
+    assert run(*arguments).stdout.startswith("usage: spit check PIPELINE\n\n")
+for arguments in (["dag", "--help"], ["dag", "x.spitin", "-o", "y", "--help"]):
+    help = run(*arguments).stdout
+    assert help.startswith("usage: spit dag RECIPE.spitin [-o FILE]\n") and "--output-root DIR" in help
+check_usage = "spit check PIPELINE"
+dag_usage = "spit dag RECIPE.spitin [-o FILE]"
+mistake(says="name a command", usage="spit COMMAND [ARGUMENTS]")
+mistake("chek", "x.spit", says="unknown command `chek`; did you mean `check`?", usage="spit COMMAND [ARGUMENTS]")
+mistake("absent", says="unknown command `absent`", usage="spit COMMAND [ARGUMENTS]")
+mistake("check", says="`check` needs a PIPELINE", usage=check_usage)
+mistake("check", "x.spit", "--json", says="`check` takes no option `--json`", usage=check_usage)
+mistake("check", "x.spit", "y.spit", says="`check` takes one PIPELINE; found 2 files", usage=check_usage)
+mistake("dag", says="`dag` needs a RECIPE.spitin or a PIPELINE.spit", usage=dag_usage)
+mistake("dag", "x.spitin", "--json", says="`dag` always prints JSON; leave out `--json`", usage=dag_usage)
+mistake(
+    "dag",
+    "x.spitin",
+    "--ouptut",
+    "y",
+    says="unknown option `--ouptut` for `dag`; did you mean `--output`?",
+    usage=dag_usage,
+)
+mistake("dag", "x.spitin", "-o", says="`-o` needs a FILE", usage=dag_usage)
+mistake("dag", "x.spit", "--root", says="`--root` needs a DIR", usage=dag_usage)
+mistake("dag", "x.spitin", "-o", "y", "--output", "z", says="`--output` is given twice", usage=dag_usage)
+mistake(
+    "dag",
+    "x.spitin",
+    "--root",
+    "data",
+    says="a recipe names its own root and output; `--root` and `--output-root` are for a .spit pipeline",
+    usage=dag_usage,
+)
+mistake("dag", "x.txt", says="`dag` takes a RECIPE.spitin or a PIPELINE.spit, not `x.txt`", usage=dag_usage)
+run("check", "missing.spit", success=False, status=1)
 
 with tempfile.TemporaryDirectory(prefix="spit-cli-") as temporary:
     folder = Path(temporary).resolve()
@@ -40,7 +82,7 @@ with tempfile.TemporaryDirectory(prefix="spit-cli-") as temporary:
     parsed = json.loads(document)
     assert parsed["version"] == 19
     assert parsed["generator"] == {"name": "spit", "version": version}
-    assert run("dag", pipeline, inventory, "--json", "-o", "-").stdout == document
+    assert run("dag", pipeline, inventory, "-o", "-").stdout == document
     for option in ("-o", "--output"):
         output = folder / "result.spitdag"
         assert run("dag", pipeline, inventory, option, output).stdout == ""
@@ -67,11 +109,11 @@ with tempfile.TemporaryDirectory(prefix="spit-recipe-") as temporary:
     pipeline.write_text((repository / "ocaml/tests/parity/ocaml.spit").read_text())
     recipe = folder / "study.spitin"
     recipe.write_text('pipeline: "pipelines/analysis.spit"\nroot: "data"\n')
-    document = json.loads(run("dag", recipe, "--json").stdout)
+    document = json.loads(run("dag", recipe).stdout)
     assert document["root"] == str(dataset)
     assert document["output_root"] == str(library / "results")
     assert len(document["jobs"]) == 3
-    assert json.loads(run("dag", pipeline, "--root", dataset, "--json").stdout) == document
+    assert json.loads(run("dag", pipeline, "--root", dataset).stdout) == document
     run("dag", pipeline, success=False)
     run("dag", pipeline, "--root", dataset, "--root", dataset, success=False)
     assert [item["entities"]["run"] for item in document["external_inputs"]] == ["2", "10"]

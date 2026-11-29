@@ -438,7 +438,7 @@ def _read_dag(args: argparse.Namespace) -> tuple[str, str | None]:
         )
 
     scan = args.root is not None and args.files[0].endswith(".spit") and len(args.files) == 1
-    command = [args.spit, "dag", *args.files, "--json"]
+    command = [args.spit, "dag", *args.files]
     if scan:
         command += ["--root", args.root]
     try:

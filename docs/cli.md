@@ -4,8 +4,9 @@ SPIT checks a pipeline and resolves a dataset's jobs into a `.spitdag`. The [use
 
 ```text
 spit check PIPELINE
-spit dag RECIPE.spitin [--json] [-o FILE]
-spit dag PIPELINE.spit [--root DIR] [--output-root DIR] [--json] [-o FILE]
+spit dag RECIPE.spitin [-o FILE]
+spit dag PIPELINE.spit [--root DIR] [--output-root DIR] [-o FILE]
+spit dag PIPELINE INVENTORY [-o FILE]
 spit --version
 spit --help
 ```
@@ -15,7 +16,20 @@ spit --help
 | `check` | Validate a pipeline and the libraries it uses, without reading data | `spit check pipeline.spit` |
 | `dag` | Discover a dataset's inputs and resolve its jobs | `spit dag dataset.spitin -o dataset.spitdag` |
 
-`spit --version` (`-V`) prints the compiler's release version. `spit --help` (`-h`), or `spit` alone, prints the usage above. A usage that does not match exits 1 and prints the usage.
+`spit --version` (`-V`) prints the compiler's release version. `spit --help` (`-h`) lists the commands, and `spit check --help` or `spit dag --help` describes one, each on standard output with exit status 0.
+
+A command line that SPIT can't read exits with status 2. It names what is wrong, then prints that command's usage, on standard error:
+
+```text
+$ spit dag dataset.spitin --root data
+spit: a recipe names its own root and output; `--root` and `--output-root` are for a .spit pipeline
+usage: spit dag RECIPE.spitin [-o FILE]
+       spit dag PIPELINE.spit [--root DIR] [--output-root DIR] [-o FILE]
+       spit dag PIPELINE INVENTORY [-o FILE]
+Run `spit dag --help` for its options.
+```
+
+A misspelled command or option is named with the nearest one, as ``unknown command `chek`; did you mean `check`?``. A problem in the files themselves exits with status 1, as below.
 
 ## `check`
 
@@ -39,7 +53,7 @@ pipeline.spit: line 3, column 12: nope: unknown operation
 
 ## `dag`
 
-`spit dag` discovers the dataset's inputs, applies the recipe's rules, resolves every job and prints the plan as JSON on standard output. `--json` names that form explicitly. `-o FILE` writes the plan to `FILE` instead and prints nothing. The plan's fields are in [the DAG format](spitdag.md).
+`spit dag` discovers the dataset's inputs, applies the recipe's rules, resolves every job and prints the plan as JSON on standard output. `-o FILE` (`--output FILE`) writes the plan to `FILE` instead and prints nothing; `-o -` is standard output. The plan's fields are in [the DAG format](spitdag.md).
 
 <!-- spit-doc: fragment -->
 

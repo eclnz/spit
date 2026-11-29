@@ -1,9 +1,8 @@
 open Data
 
-let run arguments =
-  let* options = one (Options.parse arguments) in
+let run options =
   match options with
-  | Options.Help -> Ok (Options.usage, None)
+  | Options.Help command -> Ok (Options.help command, None)
   | Options.Version -> Ok ("spit " ^ Version.value, None)
   | Options.Check path ->
       let+ _ = Driver.check path in
@@ -27,10 +26,21 @@ let write (text, output) =
         ~finally:(fun () -> close_out channel)
         (fun () -> output_string channel (text ^ "\n"))
 
+let mistaken ({ message; command } : Options.mistake) =
+  prerr_endline ("spit: " ^ message);
+  prerr_endline (Options.usage command);
+  prerr_endline (Options.more command);
+  exit 2
+
 let () =
+  let options =
+    match Options.parse (List.tl (Array.to_list Sys.argv)) with
+    | Ok options -> options
+    | Error mistake -> mistaken mistake
+  in
   let result =
     try
-      let* output = run (List.tl (Array.to_list Sys.argv)) in
+      let* output = run options in
       write output;
       Ok ()
     with

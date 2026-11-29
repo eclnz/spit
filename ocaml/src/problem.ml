@@ -1,7 +1,6 @@
 type extension_writer = Operation_writes of string | Source_declares of string
 
 type t =
-  | Usage of string
   | File_failed of string
   | Syntax of string * Ast.problem
   | Not_implemented of string * string
@@ -220,7 +219,6 @@ let dropped product = function
 let not_implemented feature = feature ^ " not implemented in the compiler experiment"
 
 let parts = function
-  | Usage text -> ("usage", text)
   | File_failed message -> ("file", message)
   | Syntax (subject, problem) -> (subject, Diagnostics.render_problem problem)
   | Not_implemented (subject, feature) -> (subject, not_implemented feature)

@@ -27,7 +27,7 @@ spit dag study.spitin -o study.spitdag
 spit dag study.spit --root data --output-root results -o study.spitdag
 ```
 
-Without `-o`, `dag` writes JSON to standard output. `--json` explicitly requests the same format. Pipeline and recipe paths are distinct inputs; give a recipe alone rather than repeating its pipeline on the command line.
+Without `-o`, `dag` writes JSON to standard output. Pipeline and recipe paths are distinct inputs; give a recipe alone rather than repeating its pipeline on the command line.
 
 The weather v1 plan contains twelve daily means and four site means. Each site mean depends on its site's daily jobs. To examine the count and commands without additional tools:
 

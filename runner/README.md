@@ -16,14 +16,14 @@ spit-bash run dataset.spitin -j 4
 
 `spit-bash --version` (`-V`) prints the installed runner's release version. `spit-bash --dag-version` prints the `.spitdag` format version it reads. Compare it with `spit --dag-version` to check whether the compiler writes that format.
 
-`spit-bash` takes what `spit dag` takes, and runs `spit dag --json` on it:
+`spit-bash` takes what `spit dag` takes, and runs `spit dag` on it:
 
 | Files | Runs |
 | --- | --- |
-| `dataset.spitin` | `spit dag dataset.spitin --json` |
-| `analysis.spit` with a `root` line | `spit dag analysis.spit --json`: a small pipeline names its dataset root itself, so it needs no `.spitin` |
-| `analysis.spit inventory` | `spit dag analysis.spit inventory --json`, over an inventory of inputs saved earlier |
-| `analysis.spit --root data` | `spit dag analysis.spit --root data --json`, scanning `data` |
+| `dataset.spitin` | `spit dag dataset.spitin` |
+| `analysis.spit` with a `root` line | `spit dag analysis.spit`: a small pipeline names its dataset root itself, so it needs no `.spitin` |
+| `analysis.spit inventory` | `spit dag analysis.spit inventory`, over an inventory of inputs saved earlier |
+| `analysis.spit --root data` | `spit dag analysis.spit --root data`, scanning `data` |
 
 With `run`, `--partial` runs the jobs that are not blocked (see [Planning and running](#planning-and-running)); SPIT always plans the whole dataset. `--spit PATH`, or the `SPIT` variable, names the `spit` program when it is not on `PATH`. SPIT's notes and errors appear as it prints them, and if `spit dag` fails, `spit-bash` stops with status 2 before planning anything.
 
@@ -32,7 +32,7 @@ A saved DAG, or one on stdin, is read directly:
 ```sh
 spit dag dataset.spitin -o jobs.spitdag
 spit-bash run jobs.spitdag -j 4
-spit dag dataset.spitin --json | spit-bash run - -j 4
+spit dag dataset.spitin | spit-bash run - -j 4
 ```
 
 A saved DAG is a snapshot of the pipeline it was made from. It records each of the pipeline's files with its git blob id, so `plan` and `run` compare them with the files on disk, and warn when one has changed or gone, as `warning: the pipeline changed since this DAG was written: digits.spit. Run the recipe, or spit dag again.` The DAG still runs as written. A DAG made from a recipe in the same command is never stale, so it is not compared.
