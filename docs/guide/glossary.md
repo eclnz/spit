@@ -77,6 +77,6 @@ Bare command placeholders supply paths or dimension text. Built-ins such as `VAL
 | `spit dag recipe.spitin -o plan.spitdag` | Discover sources and save jobs |
 | `spit-bash plan plan.spitdag --verbose` | Preview execution and reuse |
 | `spit-bash run plan.spitdag -j 4` | Execute admitted work |
-| `spit-bash explain 1 plan.spitdag` | Explain a job's decision |
+| `spit-bash explain plan.spitdag --job 1` | Explain a job's decision |
 
 See [Plans](plans.md) and [Runs](runs.md) for the workflow.

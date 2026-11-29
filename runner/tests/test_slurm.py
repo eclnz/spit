@@ -248,7 +248,7 @@ class SlurmTests(SlurmCase):
         ]
         killed = [record for record in records if record and record.get("attempt") == 2]
         self.assertEqual({(r["memory"], r["attempt"]) for r in killed}, {(2048 * 1024 * 1024, 2)})
-        explained = self.spit_bash("explain", "1", dag, executor="local")
+        explained = self.spit_bash("explain", dag, "--job", "1", executor="local")
         self.assertIn("last ran as Slurm attempt 2 with 2G of memory", explained.stdout)
         before = len(self.submissions())
         again = self.spit_bash("run", dag, "--force", env=env)

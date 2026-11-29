@@ -47,7 +47,7 @@ class RunFolderTests(unittest.TestCase):
         self.assertEqual(sorted(record.run for record in records.values()), sorted([first.name, second.name]))
         self.assertTrue(first.job_log('[["final.txt",[]]]').is_file())
         self.assertTrue(second.job_log('[["final.txt",[]]]').is_file())
-        code, out, _ = call("explain", "2", str(self.dag))
+        code, out, _ = call("explain", str(self.dag), "--job", "2")
         self.assertIn(f"made by run {second.name}; log at {second.folder}/jobs/final.txt.log", out)
 
     def test_two_runs_in_one_second_get_folders_of_their_own(self):

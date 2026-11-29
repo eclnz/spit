@@ -149,7 +149,7 @@ class ReviewTests(unittest.TestCase):
     def explain_merge(self, dag):
         code, out, _ = call("plan", dag, "--json")
         merge = next((job["id"] for job in json.loads(out)["jobs"] if job["operation"] == "merge"))
-        code, out, err = call("explain", str(merge), dag)
+        code, out, err = call("explain", dag, "--job", str(merge))
         self.assertEqual(code, 0, err)
         return out
 
@@ -248,7 +248,7 @@ product final: finish(calculated)
         stray = last / "stray.txt"
         stray.write_text("unowned\n")
         for flags in ((), ("--yes",)):
-            code, out, err = call("clean", dag, str(last), *flags)
+            code, out, err = call("clean", dag, "--folder", str(last), *flags)
             self.assertEqual(code, 0, err)
             self.assertIn("1 path", out)
             self.assertIn("stray.txt", out)

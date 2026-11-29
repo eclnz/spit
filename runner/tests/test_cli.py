@@ -100,6 +100,49 @@ class CliTests(unittest.TestCase):
             with self.subTest(argv=argv), self.assertRaises(SystemExit):
                 call(argv[0], self.write(), *argv[1:])
 
+    def usage_error(self, *argv):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as exited:
+            main(list(argv))
+        self.assertEqual(exited.exception.code, 2)
+        return err.getvalue()
+
+    def test_a_usage_error_shows_the_commands_own_usage_and_the_nearest_option(self):
+        dag = self.write()
+        err = self.usage_error("plan", dag, "--verbse")
+        self.assertTrue(err.startswith("usage: spit-bash plan "), err)
+        self.assertIn("spit-bash plan: error: unrecognized argument `--verbse`; did you mean `--verbose`?", err)
+        err = self.usage_error("run", dag, "--dry-run")
+        self.assertIn("`--dry-run`; `spit-bash plan` shows what `run` would do", err)
+        err = self.usage_error("run", dag, "-j", "0")
+        self.assertTrue(err.startswith("usage: spit-bash run "), err)
+        self.assertIn("-j/--cores must be at least 1", err)
+        self.assertIn("unrecognized argument `--partial`", self.usage_error("plan", dag, "--partial"))
+
+    def test_the_help_leaves_out_the_commands_for_slurm_alone(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            main(["--help"])
+        self.assertIn("COMMAND", out.getvalue())
+        self.assertIn("check-site", out.getvalue())
+        self.assertNotRegex(out.getvalue(), r"\b(job|probe)\b.*for Slurm")
+
+    def test_a_missing_file_is_named_without_a_python_error_number(self):
+        code, _, err = call("plan", str(self.root / "absent.spitdag"))
+        self.assertEqual(code, 2)
+        self.assertEqual(err, f"error: {self.root / 'absent.spitdag'}: No such file or directory\n")
+
+    def test_explain_chooses_its_job_as_the_other_commands_do(self):
+        dag = self.write()
+        code, out, err = call("explain", dag, "--product", "final.txt")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Job 2: op2", out)
+        code, _, err = call("explain", dag)
+        self.assertEqual(code, 2)
+        self.assertIn("name the job to explain with --job ID", err)
+        code, out, err = call("explain", dag, "--job", "1")
+        self.assertEqual(code, 0, err)
+
     def test_plan_then_run_then_plan(self):
         code, out, _ = call("plan", self.write(), "--verbose")
         self.assertEqual(code, 0)

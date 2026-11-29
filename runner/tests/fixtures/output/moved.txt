@@ -49,7 +49,7 @@ exit 0
 }
 --- stderr
 
-$ spit-bash explain 2 jobs.spitdag --move-files
+$ spit-bash explain jobs.spitdag --job 2 --move-files
 exit 0
 --- stdout
 Job 2: op2

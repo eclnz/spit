@@ -76,7 +76,7 @@ Set the operation's `memory` request to reflect the program's needs and give the
 
 ### Everything reruns
 
-Use `explain ID` to identify what changed: input bytes, command, tool identity, output contents or work shape. Keep one state directory for each output root. Do not delete the record between invocations if you want reuse.
+Use `explain` to identify what changed: input bytes, command, tool identity, output contents or work shape. Keep one state directory for each output root. Do not delete the record between invocations if you want reuse.
 
 ### Nothing reruns after an edit
 

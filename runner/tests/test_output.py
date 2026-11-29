@@ -268,7 +268,7 @@ class Scenario:
             ("plan",),
             ("plan", "--verbose"),
             ("plan", "--json"),
-            ("explain", str(self.explained)),
+            ("explain", "--job", str(self.explained)),
             RUN,
             (*RUN, "--verbose"),
             *self.extra,
@@ -301,7 +301,7 @@ def scenario_output(scenario):
             if scenario.change is not None:
                 scenario.change(root, data)
                 dag.write_text(json.dumps(portable(data)))
-            head = 2 if command[0] == "explain" else 1
+            head = 1
             argv = [*command[:head], "jobs.spitdag", *command[head:], *scenario.flags]
             code, out, err = call(*[str(dag) if part == "jobs.spitdag" else part for part in argv])
             sections.append(

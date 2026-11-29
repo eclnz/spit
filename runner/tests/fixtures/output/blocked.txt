@@ -80,7 +80,7 @@ exit 1
 }
 --- stderr
 
-$ spit-bash explain 4 jobs.spitdag
+$ spit-bash explain jobs.spitdag --job 4
 exit 1
 --- stdout
 Job 4: after after_tool.txt

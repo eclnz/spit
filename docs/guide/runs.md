@@ -5,14 +5,14 @@
 ```sh
 spit-bash plan /tmp/weather.spitdag --verbose
 spit-bash run /tmp/weather.spitdag -j 4
-spit-bash explain 1 /tmp/weather.spitdag
+spit-bash explain /tmp/weather.spitdag --job 1
 ```
 
 These commands use the plan saved in [Plans](plans.md). The runner also accepts a recipe or pipeline and asks `spit dag` to compile it, so those inputs need `spit` on `PATH`. Use a saved DAG when handing a plan to another machine. The [runner reference](https://github.com/eclnz/spit/blob/dev/runner/README.md) covers the full option set.
 
 ## Run inspection
 
-`plan` executes no jobs. `--verbose` lists each job's status and reason. `explain ID` shows a particular job's decision, recorded work and differing inputs or outputs. Job numbers come from the saved DAG.
+`plan` executes no jobs. `--verbose` lists each job's status and reason. `explain` shows one job's decision, recorded work and differing inputs or outputs: choose it with `--product`, `--entity` and `--stage`, as for the other commands, or by its number with `--job ID`. Job numbers come from the saved DAG.
 
 - `ready`: the job can start.
 - `waits`: an upstream job must finish first.
@@ -92,8 +92,8 @@ These commands take the same recipe, pipeline or saved DAG as `plan` and `run`.
 Each run keeps its plan, logs, summary and replaced outputs under `.spit-bash/runs/`. `log` finds job logs; `explain` identifies the record behind a current output.
 
 - `restore --run RUN` restores that run's replaced outputs and records, keeping the displaced state in a new run.
-- `prune --keep-runs N` removes older run history while retaining logs needed by current outputs.
-- `clean DAG FOLDER` previews paths the DAG does not explain. It deletes only with `--yes`. Use an output-only folder; a source-containing folder is refused.
+- `prune` removes older run history, keeping the newest 5 runs or `--keep-runs N`, while retaining logs needed by current outputs.
+- `clean DAG` previews paths under the output root, or `--folder DIR`, that the DAG does not explain. It deletes only with `--yes`. A folder that holds a source is refused.
 - `run --no-keep-replaced` avoids retaining replaced output copies.
 - `run --remove-leftovers` deletes outputs at paths the pipeline no longer writes, when they are as the run that made them left them.
 

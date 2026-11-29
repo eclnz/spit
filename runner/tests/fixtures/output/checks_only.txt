@@ -43,7 +43,7 @@ exit 0
 }
 --- stderr
 
-$ spit-bash explain 1 jobs.spitdag
+$ spit-bash explain jobs.spitdag --job 1
 exit 0
 --- stdout
 Job 1: op1

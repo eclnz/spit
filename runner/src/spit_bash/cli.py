@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import difflib
 import io
 import math
 import os
@@ -119,14 +120,20 @@ def _parser() -> argparse.ArgumentParser:
         version=str(DAG_VERSION),
         help="print the latest .spitdag format version the runner reads and exit",
     )
-    subcommands = parser.add_subparsers(required=True)
+    subcommands = parser.add_subparsers(required=True, metavar="COMMAND", title="commands")
     for action in Action:
         command = subcommands.add_parser(
             action.value, help=SUMMARY[action], description=HELP[action], formatter_class=argparse.RawTextHelpFormatter
         )
-        command.set_defaults(action=action)
+        command.set_defaults(action=action, command_parser=command)
         if action is Action.EXPLAIN:
-            command.add_argument("job", type=int, metavar="ID", help="the job to explain, by its id")
+            command.add_argument(
+                "--job",
+                type=int,
+                metavar="ID",
+                help="the job to explain, by the id `plan --verbose` shows; or choose it\n"
+                "with --product, --entity and --stage",
+            )
         if action in FOLDER_ONLY:
             command.add_argument(
                 "files",
@@ -145,9 +152,10 @@ def _parser() -> argparse.ArgumentParser:
             )
         if action is Action.CLEAN:
             command.add_argument(
-                "folder",
-                metavar="FOLDER",
-                help="a folder under the dataset or output root that holds only what the pipeline writes",
+                "--folder",
+                metavar="DIR",
+                help="the folder to clean, under the dataset or output root, holding only what the\n"
+                "pipeline writes (default: the output root)",
             )
             command.add_argument(
                 "--yes",
@@ -162,11 +170,6 @@ def _parser() -> argparse.ArgumentParser:
             "--spit",
             default=os.environ.get("SPIT", "spit"),
             help="the spit program, for a recipe or pipeline (default: $SPIT, else spit)",
-        )
-        command.add_argument(
-            "--partial",
-            action="store_true",
-            help="with `run`, run the jobs that are not blocked (default: run nothing while\nany job is blocked)",
         )
         if action in WHOLE:
             for flag in ("--entity", "--product", "--stage"):
@@ -270,6 +273,11 @@ def _parser() -> argparse.ArgumentParser:
             )
         if action is Action.RUN:
             command.add_argument(
+                "--partial",
+                action="store_true",
+                help="run the jobs that are not blocked (default: run nothing while any job is blocked)",
+            )
+            command.add_argument(
                 "--bypass-verdicts",
                 action="store_true",
                 help="open review and screen gates for this run; artifact checks still run",
@@ -356,9 +364,9 @@ def _parser() -> argparse.ArgumentParser:
             command.add_argument(
                 "--keep-runs",
                 type=int,
-                required=True,
+                default=5,
                 metavar="N",
-                help="how many of the newest run folders to keep whole",
+                help="how many of the newest run folders to keep whole (default: %(default)s)",
             )
         if action is Action.RESTORE:
             command.add_argument(
@@ -373,7 +381,7 @@ def _parser() -> argparse.ArgumentParser:
         description="Run task INDEX of the batch file BATCH, which a run with --executor slurm "
         "wrote, and write its result file.",
     )
-    job.set_defaults(action=None, entry="job")
+    job.set_defaults(action=None, entry="job", command_parser=job)
     job.add_argument("batch", metavar="BATCH")
     job.add_argument("index", metavar="INDEX")
     check = subcommands.add_parser(
@@ -382,11 +390,14 @@ def _parser() -> argparse.ArgumentParser:
         description="Run task INDEX of the site check in FOLDER, which `spit-bash check-site` "
         "made, and write what this node found there.",
     )
-    check.set_defaults(action=None, entry="probe")
+    check.set_defaults(action=None, entry="probe", command_parser=check)
     check.add_argument("folder", metavar="FOLDER")
     check.add_argument("index", type=int, metavar="INDEX")
     check.add_argument("--timeout", type=float, default=300.0, metavar="SECONDS")
     check.add_argument("--mode", type=probe.Mode, choices=list(probe.Mode), default=probe.Mode.CHECK)
+    subcommands._choices_actions = [
+        choice for choice in subcommands._choices_actions if choice.dest not in ("job", "probe")
+    ]
     return parser
 
 
@@ -559,7 +570,7 @@ def _check_site(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
 
         report = asyncio.run(probe_site())
     except (DagError, OSError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_message(exc)}", file=sys.stderr)
         return 2
     for line in site.lines(report):
         print(line)
@@ -570,7 +581,7 @@ def _release(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     try:
         return release.release(_folder(args, parser), args.yes)
     except (DagError, OSError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_message(exc)}", file=sys.stderr)
         return 2
 
 
@@ -589,7 +600,7 @@ def _status(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         layout = Layout(Path(args.dir).expanduser().resolve()) if args.dir else _folder(args, parser, dag)
         found = status_report.sections(layout, dag, failure, profile)
     except (DagError, OSError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_message(exc)}", file=sys.stderr)
         return 2
     for line in status_report.text(found):
         print(line)
@@ -617,6 +628,20 @@ def _selection(args: argparse.Namespace) -> Selection:
         raise DagError(str(exc)) from exc
 
 
+def _explained_job(args: argparse.Namespace, selected: Selected) -> int:
+    if args.job is not None:
+        return int(args.job)
+    ids = sorted(selected.matched_ids)
+    if len(ids) == 1:
+        return ids[0]
+    if not (args.entity or args.product or args.stage):
+        raise DagError("name the job to explain with --job ID, or choose it with --product, --entity and --stage")
+    if not ids:
+        raise DagError("no job matches; `plan --verbose` lists every job with its id")
+    shown = ", ".join(str(job) for job in ids[:8]) + (", …" if len(ids) > 8 else "")
+    raise DagError(f"{len(ids)} jobs match ({shown}): choose one with --job ID, or match fewer")
+
+
 def _planning_command(args: argparse.Namespace, selected: Selected, run: runs.Run | None) -> PlanningCommand:
     planning = PlanningOptions(
         compare=Compare(args.compare),
@@ -629,7 +654,7 @@ def _planning_command(args: argparse.Namespace, selected: Selected, run: runs.Ru
     if args.action is Action.PLAN:
         return PlanCommand(planning, args.verbose, args.json)
     if args.action is Action.EXPLAIN:
-        return ExplainCommand(planning, args.job)
+        return ExplainCommand(planning, _explained_job(args, selected))
     assert args.action is Action.RUN and run is not None, "a run command has its run folder"
     return RunCommand(
         planning=planning,
@@ -659,9 +684,10 @@ def _clean(args: argparse.Namespace, dag: Dag, selection: Selection, layout: Lay
             "clean takes the whole DAG: jobs left out by --entity, --product or --stage "
             "would make their outputs look like strays"
         )
-    folder = Path(args.folder).expanduser().resolve()
+    named = args.folder if args.folder is not None else str(dag.outputs)
+    folder = Path(named).expanduser().resolve()
     if not folder.is_dir():
-        raise DagError(f"{args.folder} is not a folder")
+        raise DagError(f"{named} is not a folder")
     kept = (
         layout.folder,
         *(Path(name).resolve() for name in args.files if name != "-"),
@@ -669,7 +695,7 @@ def _clean(args: argparse.Namespace, dag: Dag, selection: Selection, layout: Lay
     )
     found = clean.strays(dag, folder, kept)
     shown = dag.outputs if folder.is_relative_to(dag.outputs) else dag.root
-    for line in clean.lines(found, folder, shown, args.yes, args.folder):
+    for line in clean.lines(found, folder, shown, args.yes, named):
         print(line)
     if not args.yes:
         return 0
@@ -714,16 +740,39 @@ def _runs(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             undo.folder.rmdir()
         return 0
     except (DagError, OSError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_message(exc)}", file=sys.stderr)
         return 2
     finally:
         if state is not None:
             state.close()
 
 
+def _unrecognized(extras: list[str], command: argparse.ArgumentParser) -> str:
+    known = [option for action in command._actions for option in action.option_strings]
+    words = []
+    for extra in extras:
+        name = extra.split("=", 1)[0]
+        if name == "--dry-run":
+            words.append(f"`{extra}`; `spit-bash plan` shows what `run` would do")
+        elif name.startswith("-") and (close := difflib.get_close_matches(name, known, n=1)):
+            words.append(f"`{extra}`; did you mean `{close[0]}`?")
+        else:
+            words.append(f"`{extra}`")
+    return f"unrecognized argument {', '.join(words)}"
+
+
+def _message(exc: BaseException) -> str:
+    if isinstance(exc, OSError) and exc.filename is not None and exc.strerror:
+        return f"{exc.filename}: {exc.strerror}"
+    return str(exc)
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = _parser()
-    args = parser.parse_args(argv)
+    top = _parser()
+    args, extras = top.parse_known_args(argv)
+    parser: argparse.ArgumentParser = args.command_parser
+    if extras:
+        parser.error(_unrecognized(extras, parser))
     if args.action is None:
         if args.entry == "probe":
             return probe.main(Path(args.folder), args.index, args.timeout, args.mode)
@@ -739,7 +788,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.action in (Action.PRUNE, Action.RESTORE):
         return _runs(args, parser)
     if args.action is Action.RUN and args.cores < 1:
-        parser.error("--cores must be at least 1")
+        parser.error("-j/--cores must be at least 1")
     state: Store | None = None
     try:
         selection = _selection(args)
@@ -826,7 +875,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
             return plan_or_run(command, dag, everything, selection, state, layout)
     except (DagError, OSError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_message(exc)}", file=sys.stderr)
         return 2
     finally:
         if state is not None:
