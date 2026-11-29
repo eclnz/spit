@@ -40,7 +40,7 @@ class ScalarTests(unittest.TestCase):
         is_six = [["test"], [scalar()], ["="], ["6.234000"]]
         dag = read(reading(self.root, ["--tr"], [scalar(least=5)], ["--te=", scalar(), "s"], verify=[is_six]))
         self.assertEqual(dag.jobs[0].reads, (Read("tr.txt", 5.0), Read("tr.txt")))
-        self.assertIn("@scalar(tr.txt, min=5)", map(str, dag.jobs[0].commands[0].arguments))
+        self.assertIn("SCALAR(tr.txt, min: 5)", map(str, dag.jobs[0].commands[0].arguments))
         _, results = run(dag, state_at(self.root))
         self.assertEqual([error(r) for r in results], [None])
         self.assertEqual(self.output.read_text(), "--tr 6.234000 --te=6.234000s")
@@ -72,7 +72,7 @@ class ScalarTests(unittest.TestCase):
                 self.tr.write_text(held)
                 dag = read(reading(self.root, [scalar(least=5, greatest=100)], verify=[[["false"]]]))
                 _, results = run(dag, state_at(self.root))
-                self.assertEqual([error(r) for r in results], [f"tr.txt, read by `@scalar`, {words}"])
+                self.assertEqual([error(r) for r in results], [f"tr.txt, read by `SCALAR`, {words}"])
                 self.assertFalse(self.output.exists())
 
     def test_the_dag_is_checked_for_reads_of_its_inputs(self):

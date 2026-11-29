@@ -12,7 +12,7 @@ class ListRead:
     paths: tuple[str, ...]
 
     def __str__(self) -> str:
-        return f"@list({', '.join(self.paths)})"
+        return f"LIST({', '.join(self.paths)})"
 
 
 @contextmanager

@@ -1,6 +1,6 @@
 # spit-bash
 
-`spit-bash` runs the jobs of a [SPIT](../README.md) pipeline on one machine, or as Slurm jobs on a cluster (see [Running on a Slurm cluster](#running-on-a-slurm-cluster)). Give it a recipe and it runs `spit dag` for you; give it a saved `.spitdag` or `dag --json` output and it needs nothing else, not the original `.spit` pipeline or `.spitout` inventory. It reads one version of [SPIT's DAG format](../docs/spitdag.md), and no other: a DAG of another version is rejected before anything runs, so use a `spit` and a `spit-bash` that match. `spit-bash --dag-version` and `spit --dag-version` print the version each uses.
+`spit-bash` runs the jobs of a [SPIT](../README.md) pipeline on one machine, or as Slurm jobs on a cluster (see [Running on a Slurm cluster](#running-on-a-slurm-cluster)). Give it a recipe and it runs `spit dag` for you; give it a saved `.spitdag` or `dag --json` output and it needs nothing else, not the original `.spit` pipeline or the dataset's inputs. It reads one version of [SPIT's DAG format](../docs/spitdag.md), and no other: a DAG of another version is rejected before anything runs, so use a `spit` and a `spit-bash` that match. `spit-bash --dag-version` and `spit --dag-version` print the version each uses.
 
 See the [runnable examples](../examples/runnable/README.md) for recipes to run, their commands, and expected output.
 
@@ -22,10 +22,10 @@ spit-bash run dataset.spitin -j 4
 | --- | --- |
 | `dataset.spitin` | `spit dag dataset.spitin --json` |
 | `analysis.spit` with a `root` line | `spit dag analysis.spit --json`: a small pipeline names its dataset root itself, so it needs no `.spitin` |
-| `analysis.spit dataset.spitout` | `spit dag analysis.spit dataset.spitout --json` (`-` for a `.spitout` on stdin) |
+| `analysis.spit inventory` | `spit dag analysis.spit inventory --json`, over an inventory of inputs saved earlier |
 | `analysis.spit --root data` | `spit dag analysis.spit --root data --json`, scanning `data` |
 
-`--partial` is passed on to `spit dag`, which leaves out the jobs it cannot complete, and any aggregate with a member among them; with `run`, it also runs the jobs that are not blocked (see [Planning and running](#planning-and-running)). `--spit PATH`, or the `SPIT` variable, names the `spit` program when it is not on `PATH`. SPIT's notes and errors appear as it prints them, and if `spit dag` fails, `spit-bash` stops with status 2 before planning anything.
+With `run`, `--partial` runs the jobs that are not blocked (see [Planning and running](#planning-and-running)); SPIT always plans the whole dataset. `--spit PATH`, or the `SPIT` variable, names the `spit` program when it is not on `PATH`. SPIT's notes and errors appear as it prints them, and if `spit dag` fails, `spit-bash` stops with status 2 before planning anything.
 
 A saved DAG, or one on stdin, is read directly:
 
@@ -86,27 +86,27 @@ Only jobs that match the selection can run. They still wait for any selected job
 
 ## Scripts as inputs
 
-The runner identifies a job by its command text, and the DAG lists files a job declares as inputs. To make edits to a script invalidate just the operation that reads it, declare the script as a source and pass that source to the operation. A script kept beside the pipeline is declared `here`, which finds it from the pipeline's folder rather than the dataset (see [Files beside the pipeline](../docs/guide/operations.md#scripts-and-settings-as-inputs)):
+The runner identifies a job by its command text, and the DAG lists files a job declares as inputs. To make edits to a script invalidate just the operation that reads it, declare the script as a source and pass that source to the operation. A script kept beside the pipeline is declared with `under: "pipeline"`, which finds it from the pipeline's folder rather than the dataset (see [Scripts and settings as inputs](../docs/guide/operations.md#scripts-and-settings-as-inputs)):
 
 ```spit
-source script : Script .py here
-source lines : Lines .txt
+source script: FILE(Script, ext: ".py", under: "pipeline")
+    path: "scripts/transform"
+source lines: FILE(Lines, ext: ".txt")
+    path: "input"
 
-default path: out/{@product}
-path script: scripts/transform.py
-path lines: input.txt
+default path: "out/{PRODUCT()}"
 
-operation transform(script: Script, lines: Lines) -> Lines .txt
-command transform: python3 {script} {lines} > {@output}
+operation transform: (script: FILE(Script, ext: ".py"), lines: FILE(Lines, ext: ".txt")) -> FILE(Lines, ext: ".txt")
+    command: python3 {script} {lines} > {output}
 
-result = transform(script, lines)
+product result: transform(script, lines)
 ```
 
 With `scripts/transform.py` beside `analysis.spit` and `input.txt` under the dataset root, run the pipeline with `spit-bash run analysis.spit --root DATASET`. The compiler puts `scripts/transform.py` in the job's input list. When it changes, that operation reruns; a command argument that is not declared as an input is not inferred as one.
 
 ## Tools
 
-A recipe's `tools from` line names a `.spitenv` that says what each tool is on this machine, and the pipeline's `uses` lines say which tools each operation's jobs depend on (see [Tools](../docs/guide/operations.md#tools)). `plan`, `explain` and `run` run each tool's probe once, before planning, from the dataset root and with no shell, and a probe that fails stops them with an error before any job runs: `error: the probe of tool fsl, sh -c ..., exited with status 1: ...`. A tool's identity, its probe's output or the text the `.spitenv` gives, is part of the work of each job that names it, so a job reruns when one of its tools changes, as `since the last run: register: tool fsl changed (12 jobs)` says, and a job that names none is unaffected.
+A recipe's `tools: "tools.spitenv"` entry names a `.spitenv` that says what each tool is on this machine, and the pipeline's `uses:` lists say which tools each operation's jobs depend on (see [Tools](../docs/guide/operations.md#tools)). `plan`, `explain` and `run` run each tool's probe once, before planning, from the dataset root and with no shell, and a probe that fails stops them with an error before any job runs: `error: the probe of tool fsl, sh -c ..., exited with status 1: ...`. A tool's identity, its probe's output or the text the `.spitenv` gives, is part of the work of each job that names it, so a job reruns when one of its tools changes, as `since the last run: register: tool fsl changed (12 jobs)` says, and a job that names none is unaffected.
 
 A run records what each probe printed in `tools.json`, beside the state. When a tool's output differs from that record, `plan` and `run` show the lines that changed before anything else, so a probe that prints something that changes on every call, such as a date, is spotted on its first rerun rather than after many:
 
@@ -130,7 +130,7 @@ error: scripts/plot.py is a link to /home/me/project/pipeline/plot.py, outside t
   spit-bash reads and writes only under its roots, so no link may lead out of one: move or copy what it links to under the root.
 ```
 
-A script kept beside the pipeline is declared a `here` source, as in [Scripts as inputs](#scripts-as-inputs), or named with `{@here}`, which this section describes below. No job writes under the pipeline's folder, and `plan` refuses a DAG whose job does.
+A script kept beside the pipeline is declared with `under: "pipeline"`, as in [Scripts as inputs](#scripts-as-inputs), or named with `{HERE()}`, which this section describes below. No job writes under the pipeline's folder, and `plan` refuses a DAG whose job does.
 
 `plan` first says what changed since the last run, in the terms of the data and the pipeline, as `since the last run: +30 recording (take=3); 1 recording changed (digit=3 take=2 voice=lucas); 131 jobs from earlier runs no longer in the DAG (voice=yweweler); trim: command changed (90 jobs)`. A source is new when the last `run` had not seen it, which `run` saves in `sources.json` beside the state before any job starts; a job with no successful record, because it failed, was blocked or was left out of the run, says nothing about its inputs, so they are not called new, and `plan --verbose` and `explain` give that job's own reason. A source is named by its entities, or, among many, by the values no other source has. Work gone is the records no job claims, named by the values only they made. A first run, or one where nothing changed, has no such line. Then `plan` prints counts, such as `13 jobs can start, 68 jobs will wait, 12 jobs are blocked`, then a line for each cause that blocks jobs, such as `blocked: parcellate_t1 x3: program not found: mri_synthseg (9 more depend on them)`, because a cause is what needs action. A job can start when what it reads exists; it waits when a job upstream will, or may, rewrite what it reads, and cannot start until that job finishes. A job below a blocked one is blocked, and counted under the cause. A job that will run over outputs already on disk is told apart from one making its outputs for the first time, since running it replaces them: `plan` gives their count and a line for each operation and reason, such as
 
@@ -156,16 +156,16 @@ Job 1: op1
       content differs
 ```
 
-A command that names a script kept beside the pipeline with `{@here}` gets the pipeline's absolute folder from the DAG's `pipeline_folder`, so such a DAG runs on the machine whose folder it names; run it elsewhere by planning from the recipe there. A blocked job blocks the jobs that depend on it. `run` starts nothing while any job is blocked, as above; with `--partial` it runs every other job, then exits 1. A job is blocked when an external input is missing, when the program its command, a `verify` command or a check starts with cannot be found, when a `{@here}` path in one of them does not exist under the pipeline's folder, or when a job it depends on is blocked. That reason is `here_not_found` in `plan --json` and reads `script not found: PATH`; a `{@here}` that names a folder needs only the folder, and a script is still not an input, so editing one reruns nothing. Programs are looked up on `PATH`, from SPIT's `executables` list; a program named by a path, such as `bin/check`, is looked up from the output root, where commands run.
+A command that names a script kept beside the pipeline with `{HERE()}` gets the pipeline's absolute folder from the DAG's `pipeline_folder`, so such a DAG runs on the machine whose folder it names; run it elsewhere by planning from the recipe there. A blocked job blocks the jobs that depend on it. `run` starts nothing while any job is blocked, as above; with `--partial` it runs every other job, then exits 1. A job is blocked when an external input is missing, when the program its command, a `verify` command or a check starts with cannot be found, when a `{HERE()}` path in one of them does not exist under the pipeline's folder, or when a job it depends on is blocked. That reason is `here_not_found` in `plan --json` and reads `script not found: PATH`; a `{HERE()}` that names a folder needs only the folder, and a script is still not an input, so editing one reruns nothing. Programs are looked up on `PATH`, from SPIT's `executables` list; a program named by a path, such as `bin/check`, is looked up from the output root, where commands run.
 
 ## Folders
 
-A DAG marks each artifact as a `file` or a `folder`, for a product SPIT declares with a `/` after its type, such as `source dicom : Dicom / [sub]`. The runner treats a folder as one artifact:
+A DAG marks each artifact as a `file` or a `folder`, for a product SPIT declares with `FOLDER`, such as `source dicom: FOLDER(Dicom, dims: [sub])`. The runner treats a folder as one artifact:
 
 - A source folder must exist as a folder, or the jobs that read it are blocked.
-- Before a job's first command runs, and after its `verify` commands pass, the runner moves whatever an earlier run left at each of its output folders [aside](#when-a-job-fails). The job owns the folder, since SPIT puts no other artifact inside one, and old files would otherwise mix with the new run's. Then it makes the folder again, empty, for the tool to write into, as tools given a folder to fill, such as `bwa index -p` or `dcm2niix -o`, expect. Copy a folder's contents into it with `cp -R {notes}/. {@output}`: `cp -R {notes} {@output}` puts a copy of `notes` inside the folder. A tool that refuses to write into a folder that exists is wrapped in a command that removes it first.
+- Before a job's first command runs, and after its `verify` commands pass, the runner moves whatever an earlier run left at each of its output folders [aside](#when-a-job-fails). The job owns the folder, since SPIT puts no other artifact inside one, and old files would otherwise mix with the new run's. Then it makes the folder again, empty, for the tool to write into, as tools given a folder to fill, such as `bwa index -p` or `dcm2niix -o`, expect. Copy a folder's contents into it with `cp -R {notes}/. {output}`: `cp -R {notes} {output}` puts a copy of `notes` inside the folder. A tool that refuses to write into a folder that exists is wrapped in a command that removes it first.
 - After the last command, each output folder must exist. It may be empty. If the job fails once its first command has started, the folder is [removed](#when-a-job-fails) with everything in it.
-- An output folder declared `/ from input` starts as a copy of that input folder rather than empty, made afresh for each attempt, so the command changes its own copy and never the input. A relative link whose target stays inside the input folder is copied as a link; any other link, or anything that is neither a file nor a folder, fails the job before its first command: `could not start featured/sub-02 as a copy of its input folder: bad in ... is a link to /etc/passwd, outside the folder`.
+- An output folder declared `FOLDER(..., seed: input)` starts as a copy of that input folder rather than empty, made afresh for each attempt, so the command changes its own copy and never the input. A relative link whose target stays inside the input folder is copied as a link; any other link, or anything that is neither a file nor a folder, fails the job before its first command: `could not start featured/sub-02 as a copy of its input folder: bad in ... is a link to /etc/passwd, outside the folder`.
 - A directory view, an output declared `/ view`, is no job of its own: it names a folder that other jobs' files are in. A job that reads it gets the folder's path, waits for every file the view lists, and reruns when one of them changes; files in the folder that the view does not list are not tracked. The names of the listed files are part of the reader's work.
 - The runner compares a folder by the files under it, at any depth, not by the folder's own modification time: [Existing paths and reruns](#existing-paths-and-reruns) says how.
 
@@ -197,9 +197,10 @@ None of this is part of a job's fingerprint, so an edit to a library that leaves
 A job's `commands` in the DAG run in order, each once the one before it exits 0. A SPIT command written as a block runs a line each, as an aligner's output is sorted and then indexed in one job:
 
 ```spit
-command sort:
-    samtools sort --threads {@cores} -o {bam} {sam}
-    samtools index {bam}
+operation sort: (sam: FILE(Alignment, ext: ".sam")) -> FILE(Alignment, ext: ".bam")
+    command:
+        samtools sort --threads {CORES()} -o {output} {sam}
+        samtools index {output}
 ```
 
 - Each command runs as a job's only command does: in a process group and session of its own, stopped with the job when the run is, held to the job's memory, with the standard input and output described [below](#standard-input-and-output).
@@ -214,7 +215,7 @@ $ samtools index out/bam/sample=A.bam
 
 ## Standard input and output
 
-A SPIT command written `wc -l < {table} > {@output}` reads an input file on its standard input and writes an output file on its standard output. The DAG gives the command as `wc -l` alone, and names the two files in its `stdin` and `stdout`:
+A SPIT command written `wc -l < {table} > {output}` reads an input file on its standard input and writes an output file on its standard output. The DAG gives the command as `wc -l` alone, and names the two files in its `stdin` and `stdout`:
 
 - The runner opens the `stdin` file for reading as the command's standard input. A command without one reads nothing: its standard input is `/dev/null`.
 - The runner writes the command's standard output to a temporary file beside the `stdout` output, named like `.x.txt.spit-bash-partial` for `x.txt`, and renames it onto the output only once the command exits 0, before the next command runs, which may read it. So a failed or stopped command never leaves a partial output at its path, and the temporary file is removed with the job's other outputs. After the rename the output is like any other: it must exist, which an empty file does, and its output checks run on it.
@@ -230,7 +231,7 @@ $ tr a-z A-Z < input/allotment.txt > output/loud/plot=allotment.txt
 
 ## Numbers read from files
 
-A SPIT command written `oxford_asl --tr @scalar(tr, min=5) ...` passes the number in the input file `tr` as an argument. Once a job's input checks pass, before its `verify` commands, the runner reads each such file and writes what it holds to the job's log:
+A SPIT command written `oxford_asl --tr {SCALAR(tr, min: 5)} ...` passes the number in the input file `tr` as an argument. Once a job's input checks pass, before its `verify` commands, the runner reads each such file and writes what it holds to the job's log:
 
 ```text
 spit-bash: derivatives/tr/sub=01.txt holds 6.234000
@@ -238,14 +239,14 @@ $ oxford_asl --tr 6.234000 ...
 ```
 
 - The file must hold one number written as a decimal, such as `6.234000`, `-2` or `1e-3`, with only whitespace around it. The argument is the number as the file writes it.
-- A file that holds anything else, or a number outside the bounds, fails the job before any of its commands start, as ``derivatives/tr/sub=02.txt, read by `@scalar`, holds 4.1, which is under the min of 5``.
-- The file is one of the job's inputs, so the job reruns when it changes. `plan` and `explain` show the read, as `@scalar(derivatives/tr/sub=01.txt, min=5)`, since the number is known only when the job starts.
+- A file that holds anything else, or a number outside the bounds, fails the job before any of its commands start, as ``derivatives/tr/sub=02.txt, read by `SCALAR`, holds 4.1, which is under the min of 5``.
+- The file is one of the job's inputs, so the job reruns when it changes. `plan` and `explain` show the read, as `SCALAR(derivatives/tr/sub=01.txt, min: 5)`, since the number is known only when the job starts.
 
 ## Files that list a job's inputs
 
-A SPIT command written `register_tool --file-list @list(images) ...` passes the path of a file listing the `many` input `images`, one absolute path to a line. The runner writes the file in a folder of its own under the system's temporary folder once the job's input checks pass, before its `verify` commands, gives the same file to each of the job's commands, and removes it when the job ends, whether it succeeds, fails or is cancelled. A file that cannot be written fails the job before its commands start. `plan` and `explain` show the part as `@list(...)` with its paths, and where the file is written is not part of the job's work, so it does not make a job rerun.
+A SPIT command written `register_tool --file-list {LIST(images)} ...` passes the path of a file listing the `MANY` input `images`, one absolute path to a line. The runner writes the file in a folder of its own under the system's temporary folder once the job's input checks pass, before its `verify` commands, gives the same file to each of the job's commands, and removes it when the job ends, whether it succeeds, fails or is cancelled. A file that cannot be written fails the job before its commands start. `plan` and `explain` show the part as `LIST(...)` with its paths, and where the file is written is not part of the job's work, so it does not make a job rerun.
 
-`@join(images)` needs nothing at run time: the runner joins the paths as commands name them, and refuses a DAG in which a path holds the separator.
+`{JOIN(images)}` needs nothing at run time: the runner joins the paths as commands name them, and refuses a DAG in which a path holds the separator.
 
 ## Reviews
 

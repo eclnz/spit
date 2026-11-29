@@ -152,9 +152,8 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument(
             "--partial",
             action="store_true",
-            help="do what can be done: pass --partial to `spit dag`, which leaves out jobs it cannot\n"
-            "complete, and with `run`, run the jobs that are not blocked (default: run nothing\n"
-            "while any job is blocked)",
+            help="with `run`, run the jobs that are not blocked (default: run nothing while\n"
+            "any job is blocked)",
         )
         if action in WHOLE:
             for flag in ("--entity", "--product", "--stage"):
@@ -419,8 +418,6 @@ def _read_dag(args: argparse.Namespace) -> tuple[str, str | None]:
     command = [args.spit, "dag", *args.files, "--json"]
     if scan:
         command += ["--root", args.root]
-    if args.partial:
-        command.append("--partial")
     try:
         result = subprocess.run(command, stdout=subprocess.PIPE, text=True)
     except OSError as exc:

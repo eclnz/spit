@@ -14,25 +14,30 @@ You work with four things. A **pipeline** (`.spit`) says what to make, for any d
 
 A weather network has several stations in each region. Each station writes one readings file per day and has its own calibration file. The goal is one temperature series per region. To get there, clean each station’s readings with its calibration, then combine the cleaned series from the stations in that region.
 
-<!-- spit-doc: setup
-default path: [{region}/][{site}/]{@product}[_{day}].csv
--->
-
 ```spit
-source reading : Readings<Raw> [region, site, day]
-source calibration : Calibration [region, site]
+type: Readings($Kind)
 
-operation clean(days: many Readings<Raw>, calibration: Calibration) -> Readings<Clean>
-command clean: python3 clean.py --calibration {calibration} -o {@output} {days}
+source reading: FILE(Readings(Raw), ext: ".csv", dims: [region, site, day])
+    path: "{region}/{site}/{day}"
+source calibration: FILE(Calibration, ext: ".json", dims: [region, site])
+    path: "{region}/{site}/calibration"
+default path: "[{region}/][{site}/]{PRODUCT()}"
+default ext: ".csv"
 
-operation average(series: many Readings<S>) -> Readings<S>
-command average: python3 average.py -o {@output} {series}
+operation clean: (
+    days: MANY(FILE(Readings(Raw), ext: ".csv")),
+    calibration: FILE(Calibration, ext: ".json"),
+) -> FILE(Readings(Clean))
+    command: python3 clean.py --calibration {calibration} -o {output} {days}
 
-cleaned = clean(reading @vary(day), calibration)
-regional = average(cleaned @vary(site))
+operation average: (series: MANY(FILE(Readings($S), ext: ".csv"))) -> FILE(Readings($S))
+    command: python3 average.py -o {output} {series}
+
+product cleaned: clean(reading[vary: [day]], calibration)
+product regional: average(cleaned[vary: [site]])
 ```
 
-Each `command` is an ordinary command line, and `{days}` and `{@output}` become file paths. `@vary(day)` gathers each station’s daily files into one job, and SPIT matches its calibration on `region` and `site`. `@vary(site)` then gathers the cleaned station series within each region. The `average` operation computes an hourly median.
+Each `command` is an ordinary command line, and `{days}` and `{output}` become file paths. `vary: [day]` gathers each station's daily files into one job, and SPIT matches its calibration on `region` and `site`. `vary: [site]` then gathers the cleaned station series within each region. The `average` operation computes an hourly median.
 
 [Run the weather example](https://github.com/eclnz/spit-showcase/tree/main/weather)
 
@@ -51,33 +56,27 @@ Each `command` is an ordinary command line, and `{days}` and `{@output}` become 
 
 ## Install
 
-Install the compiler with Rust’s Cargo, and the runner with [uv](https://docs.astral.sh/uv/), which puts `spit-bash` on your `PATH` in an environment of its own:
+Build SPIT with an OCaml compiler, and install the runner from the same checkout with [uv](https://docs.astral.sh/uv/), which puts `spit-bash` on your `PATH` in an environment of its own:
 
 <!-- spit-doc: fragment -->
 
 ```sh
-cargo install --git https://github.com/eclnz/spit --branch dev spit
-uv tool install "git+https://github.com/eclnz/spit@dev#subdirectory=runner"
+git clone https://github.com/eclnz/spit && cd spit
+make
+export PATH="$PWD/_build:$PATH"
+uv tool install ./runner
 ```
 
-Run the same `uv tool install` with `--reinstall` to update the runner. Without uv, install it with pip in a Python 3.10 or newer environment instead:
-
-<!-- spit-doc: fragment -->
-
-```sh
-python3 -m pip install "git+https://github.com/eclnz/spit@dev#subdirectory=runner"
-```
+Run `uv tool install --reinstall ./runner` after updating the checkout. Without uv, install the runner with `python3 -m pip install ./runner` in a Python 3.10 or newer environment.
 
 Then plan and run a small pipeline from this repository, which computes weather means with `awk`:
 
 <!-- spit-doc: fragment -->
 
 ```sh
-git clone https://github.com/eclnz/spit && cd spit
 spit dag examples/runnable/weather/v1_means/v1_means.spitin -o weather.spitdag
 spit-bash run weather.spitdag -j 2
 ```
-
 
 ## Documentation
 
@@ -95,7 +94,7 @@ Issues and pull requests are welcome. Start with [the architecture map](docs/arc
 
 ## Disclaimer
 
-SPIT was built with the help of generative AI. I'm not a Rust developer: AI wrote most of the code and docs, and I've checked it by testing how it behaves, not by expert review of the Rust. The tests cover the examples and language features, but the code may still have bugs or unidiomatic Rust. The commands in a `.spitdag` run on your system, so review them before you run them, especially on data you can't easily replace. The software is provided as is, without warranty of any kind; see the [license](LICENSE).
+SPIT was built with the help of generative AI. AI wrote most of the code and docs, and I've checked it by testing how it behaves, not by expert review of the OCaml. The tests cover the examples and language features, but the code may still have bugs or unidiomatic OCaml. The commands in a `.spitdag` run on your system, so review them before you run them, especially on data you can't easily replace. The software is provided as is, without warranty of any kind; see the [license](LICENSE).
 
 ## License
 

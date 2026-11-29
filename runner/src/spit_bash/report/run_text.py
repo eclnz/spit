@@ -178,7 +178,7 @@ def failure_words(job: Job, failure: Failure) -> str:
         case CalculationFailed(words):
             return f"calculation failed: {words}"
         case ScalarInvalid(path, words):
-            return f"{path}, read by `@scalar`, {words}"
+            return f"{path}, read by `SCALAR`, {words}"
         case StdoutNotMoved(path, error):
             return f"could not move standard output onto {path}: {error}"
         case InputChanged():

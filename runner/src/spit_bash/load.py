@@ -36,7 +36,7 @@ def _here(part: HerePart, folder: str | None) -> str:
         raise DagError("a command uses the pipeline's folder, but `pipeline_folder` is null")
     inside = PurePosixPath(part.here)
     if inside.is_absolute() or ".." in inside.parts:
-        raise DagError(f"`here` names {part.here}, which is not a folder under the pipeline's")
+        raise DagError(f"`HERE()` names {part.here}, which is not a folder under the pipeline's")
     return str(PurePosixPath(folder) / inside)
 
 
