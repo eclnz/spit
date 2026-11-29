@@ -90,11 +90,11 @@ def _append(path: Path, rows: dict[str, dict[str, str]]) -> None:
         column = header.index(ARTIFACT_COLUMN)
         if REVISION_COLUMN in header:
             revision = header.index(REVISION_COLUMN)
-            seen = {cells[column].strip(): cells[revision].strip() for cells in reader if len(cells) == len(header)}
+            seen = {(cells[column].strip(), cells[revision].strip()) for cells in reader if len(cells) == len(header)}
             added = {
                 key: row
                 for key, row in rows.items()
-                if REVISION_COLUMN in row and row[REVISION_COLUMN] != seen.get(key)
+                if REVISION_COLUMN in row and (key, row[REVISION_COLUMN]) not in seen
             }
         else:
             identities = {cells[column].strip() for cells in reader if len(cells) == len(header)}
