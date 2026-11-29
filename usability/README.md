@@ -18,6 +18,7 @@ The rounds are archived in [`rounds.zip`](rounds.zip), so their records do not w
 | 3 | `rounds/3/README.md` | The settled language after Phase 5: 12 plans |
 | 4 | `rounds/4/README.md` | A small check of the paths work: 3 plans |
 | 5 | `rounds/5/README.md` | Every scenario twice, with the s2 follow-up: 16 trials; only the participants' difficulties were kept |
+| 6 | `rounds/6/README.md` | s7-air end to end: three participants build and run an analysis with spit-bash, with reviews, and with every command of both tools |
 
 ## Scenarios
 
@@ -32,6 +33,7 @@ The scenarios are archived in [`harness/scenarios.zip`](harness/scenarios.zip): 
 | s4-sensors | Calibrate readings, compare with a baseline, one report per station | Only calibration revision 3 may be used; baselines filed under different dates | `where`, `same`, `many` beside `one` | 19 |
 | s5-survey | Survey panel in ingest, model and publish phases | Waves 1, 2 and 10; a backup file | Stages, two outputs, `verify`, numeric order | 20 |
 | s6-diagnose | An inherited pipeline whose run fails: find every cause, then plan without the broken stores | One store with one week, one price list named `S07.json`, one missing | `artifacts`, error messages, `drop` | 22 |
+| s7-air | An air-quality network: write the pipeline and its scripts, and run them with spit-bash. Variants add three human reviews, or twelve events that call for every command of both tools | A missing day, a backup copy, a station with no calibration, maintenance days; stuck sensors and a corrupt file in the later variants | The whole workflow, spit-bash, reviews | 40, 73, 142 as built |
 
 Commands and output paths are fixed by each brief, so a correct plan is unique up to naming. The [grader](harness/grade.py) compares the multiset of each job's expanded command line, and its verify lines, with the key. Product names, job ids and path rules do not matter.
 
@@ -84,6 +86,10 @@ The third-round report, `rounds/3/README.md` in `rounds.zip`, covers 12 plans af
 
 The fifth-round report, `rounds/5/README.md` in `rounds.zip`, covers 16 trials and the two cohort follow-ups. Only each participant's difficulties were archived, in `rounds/5/difficulties.md`, so it gives no grades. It records what the participants asked for, chiefly notes that name the files and sources a plan leaves out and one guide example that joins and collects, and the changes made for them.
 
+## Results: round 6
+
+The sixth-round report, `rounds/6/README.md` in `rounds.zip`, covers three end-to-end runs of s7-air, one per variant. Every run finished, with outputs that match the data. It keeps each participant's notes, report, files, outputs and logged calls, and lists 38 findings. The most serious is that a review with evidence lets `spit dag` plan a job whose input is missing, with no command and no error.
+
 ## Run it again
 
 The second round also includes two variants: s3-one-board asks for one leaderboard across model and configuration (39 jobs), and s4-vague gives the station task in less prescriptive terms (19 jobs). The s2 follow-up key now uses a recipe with `exclude` so the corrupted raw run stays in place. The other briefs and datasets stay the same, making their results comparable with round 1.
@@ -107,5 +113,14 @@ usability/harness/analyze.py runs.json
 ```
 
 The format of `runs.json` is described at the top of [`analyze.py`](harness/analyze.py). Results go to `SPIT_PRIVATE/results`.
+
+s7-air has no answer key, because the participant designs the pipeline. Build its sandbox with `make_e2e.sh`, choosing the variant:
+
+```sh
+cargo build --release
+usability/harness/make_e2e.sh review b         # plain, review or commands; prints the sandbox path
+```
+
+It installs spit-bash in an environment of its own under `SPIT_PRIVATE`, and gives the sandbox's `bin/spit-bash` the runner's fake Slurm, from `runner/tests/fakeslurm`, on its own PATH. Give the agent the prompt above. Grade by hand: the exclusions and verdicts the data calls for are in `scenarios/s7-air/make_data.py`, and the call logs are under `SPIT_PRIVATE/logs`.
 
 After a change to the resolver or the language, run `rebuild_keys.sh` first. A key that no longer resolves to the same jobs means its scenario needs updating before the next round. `rebuild_keys.sh --write` replaces the stored keys.
