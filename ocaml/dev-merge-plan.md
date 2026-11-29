@@ -7,7 +7,7 @@ Merge `692fa04d` into PR #424 while keeping the OCaml compiler and the reduced r
 - [x] Reconcile version ownership and the DAG contract: shared version `0.14.0`, DAG v19 output and runner readers for v18/v19. Native and bytecode suites pass 230 plan tests with three known gaps. All six reference checks, runner types, formatting, Messie and strict docs pass. The full runner suite passes 654 tests with two skips.
 - [x] Commit the resolved merge: `a3ef75f5`. The conflict resolutions, review adaptation and verification above landed there.
 - [x] Delete the four F# prototype scripts at the user's request (`a3ef75f5`); no live references outside the prototype were found.
-- [x] Rewrite `AGENTS.md` for the OCaml tree, actual checks and the agreed exclusion of usability conversion and editor integration. Retain plan/archive rules, documentation audiences, deterministic data flow, versioning and issue conventions.
+- [x] Rewrite `AGENTS.md` (`1be2b564`) for the OCaml tree, actual checks and the agreed exclusion of usability conversion and editor integration. Retain plan/archive rules, documentation audiences, deterministic data flow, versioning and issue conventions.
 
 The wider documentation migration remains required and separate from this merge.
 
