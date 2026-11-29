@@ -13,8 +13,7 @@ VERSION = 1
 
 @dataclass(frozen=True)
 class Recorded:
-    rows: int
-    revision: str
+    revisions: tuple[str, ...]
 
 
 Record = dict[str, dict[str, Recorded]]
@@ -35,7 +34,10 @@ def read(folder: Path) -> Record:
         raise DagError(f"{path(folder)} is not a review record this spit-bash reads")
     try:
         return {
-            sheet: {identity: Recorded(int(entry["rows"]), str(entry["revision"])) for identity, entry in rows.items()}
+            sheet: {
+                identity: Recorded(tuple(str(revision) for revision in entry["revisions"]))
+                for identity, entry in rows.items()
+            }
             for sheet, rows in data["sheets"].items()
         }
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
@@ -47,9 +49,7 @@ def write(folder: Path, record: Record) -> None:
     document = {
         "version": VERSION,
         "sheets": {
-            sheet: {
-                identity: {"rows": entry.rows, "revision": entry.revision} for identity, entry in sorted(rows.items())
-            }
+            sheet: {identity: {"revisions": list(entry.revisions)} for identity, entry in sorted(rows.items())}
             for sheet, rows in sorted(record.items())
         },
     }

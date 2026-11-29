@@ -17,6 +17,7 @@ from pathlib import Path
 from .load import changed_pipeline_files, load_dag
 from .model import Admission, Dag, DagError, Layout
 from .plan import Status, accept_tools, adopt, plan
+from .reuse.relabel import relabel
 from .reuse.evidence import Compare
 from .state.store import Store
 from .execute.options import Options
@@ -472,8 +473,43 @@ def _current_reviews(
     force: ForceSelection,
     compare: Compare,
     runner_folder: Path | None = None,
+    move_files: bool = False,
+) -> Dag:
+    if move_files and force is False and compare is not Compare.STAT:
+        recorded = dict(state.jobs)
+        state.assume(relabel(dag, state.jobs, dag))
+        try:
+            return _reviews_after_moves(source, dag, state, compare, runner_folder)
+        finally:
+            state.jobs.clear()
+            state.jobs.update(recorded)
+    return _reviews_after_moves(source, dag, state, compare, runner_folder, force=force, move_files=move_files)
+
+
+def _reviews_after_moves(
+    source: tuple[str, str | None],
+    dag: Dag,
+    state: Store,
+    compare: Compare,
+    runner_folder: Path | None,
+    *,
+    force: ForceSelection = False,
+    move_files: bool = True,
 ) -> Dag:
     wire, root = source
+    moved: dict[str, str] = {}
+    while move_files and force is False:
+        found = {
+            new: old
+            for decision in plan(dag, state, force, compare, True)
+            if decision.status is Status.PLACE and decision.placement is not None
+            for old, new in decision.placement.moves
+        }
+        if found.keys() <= moved.keys():
+            break
+        moved.update(found)
+        dag = load_dag(io.StringIO(wire), root, runner_folder=runner_folder, moved=moved)
+    everything = dag
     stale: frozenset[int] = frozenset()
     while dag.review_makers:
         needed = set(dag.review_makers)
@@ -482,13 +518,15 @@ def _current_reviews(
                 needed.update(job.depends_on)
         ancestors = replace(dag, jobs=tuple(job for job in dag.jobs if job.id in needed))
         current = {
-            decision.job.id for decision in plan(ancestors, state, force, compare) if decision.status is Status.SKIP
+            decision.job.id
+            for decision in plan(ancestors, state, force, compare, bool(moved), claimed_dag=everything)
+            if decision.status in (Status.SKIP, Status.PLACE)
         }
         out_of_date = dag.review_makers - current
         if not out_of_date:
             break
         stale |= out_of_date
-        dag = load_dag(io.StringIO(wire), root, stale_review_makers=stale, runner_folder=runner_folder)
+        dag = load_dag(io.StringIO(wire), root, stale_review_makers=stale, runner_folder=runner_folder, moved=moved)
     return dag
 
 
@@ -716,9 +754,18 @@ def main(argv: list[str] | None = None) -> int:
             args.action is Action.CLEAN and args.yes
         )
         state = Store(layout.state, write=writes_state)
-        if source is not None and everything.review_makers:
+        moving = getattr(args, "move_files", False) and bool(everything.reviews)
+        if source is not None and (everything.review_makers or moving):
             force = selected.matched_ids if args.force else False
-            current = _current_reviews(source, everything, state, force, Compare(args.compare), _runner_folder(args))
+            current = _current_reviews(
+                source,
+                everything,
+                state,
+                force,
+                Compare(args.compare),
+                _runner_folder(args),
+                moving,
+            )
             if current is not everything:
                 everything = current
                 selected = select(everything, selection, no_upstream=no_upstream)

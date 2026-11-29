@@ -201,12 +201,17 @@ class ReviewTests(unittest.TestCase):
         self.verdicts("pass", "pass")
         self.run_saved(dag)
         before = self.csv.read_bytes()
-        dag = self.saved(PIPELINE.replace("path made: work/{sub}.txt", "path made: moved/{sub}.txt"))
-        self.run_saved(dag, "--move-files")
-        self.run_saved(dag, "--move-files")
+        pipeline = PIPELINE.replace("path made: work/{sub}.txt", "path made: moved/{sub}.txt").replace(
+            "path last: last/{sub}.txt", "path last: moved_last/{sub}.txt"
+        )
+        dag = self.saved(pipeline)
+        _, out, _ = call("plan", dag, "--move-files")
+        self.assertIn("4 jobs will move their outputs, 3 jobs are current", out)
+        report = self.run_saved(dag, "--move-files")
+        self.assertNotIn("held", report)
         self.assertEqual(self.csv.read_bytes(), before)
         self.assertEqual((self.root / "moved/01.txt").read_text(), "01\n")
-        self.assertEqual((self.root / "last/01.txt").read_text(), "01\n")
+        self.assertEqual((self.root / "moved_last/01.txt").read_text(), "01\n")
         _, out, _ = call("plan", dag)
         self.assertIn("are current", out)
 
@@ -425,6 +430,35 @@ default path: out/{@product}/{sub}.txt
         code, _, err = call("run", dag, "--product", "total")
         self.assertEqual(code, 1, err)
         self.assertFalse(self.csv.exists())
+
+    def test_a_fit_restored_to_a_judged_revision_keeps_its_verdict(self):
+        dag = self.saved(QC_PIPELINE, reviewed=("fits",))
+        self.run_saved(dag, "--stage", "analysis")
+        with self.csv.open(newline="") as source:
+            reader = csv.DictReader(source)
+            header = reader.fieldnames
+            rows = list(reader)
+        for row in rows:
+            row["verdict"] = "pass"
+        with self.csv.open("w", newline="") as output:
+            writer = csv.DictWriter(output, header)
+            writer.writeheader()
+            writer.writerows(rows)
+        self.run_saved(dag, "--stage", "analysis")
+        cohort = self.root / "total.txt"
+        self.assertEqual(cohort.read_text(), "01\n02\n")
+
+        (self.root / "data/01.txt").write_text("revised fit\n")
+        self.assertIn("gates held 1 job(s)", self.run_saved(dag, "--stage", "analysis"))
+        with self.csv.open(newline="") as source:
+            self.assertEqual(len(list(csv.DictReader(source))), 3)
+
+        (self.root / "data/01.txt").write_text("01\n")
+        self.assertIn("gates held 1 job(s)", self.run_saved(dag, "--stage", "analysis"))
+        self.assertNotIn("gates held", self.run_saved(dag, "--stage", "analysis"))
+        self.assertEqual(cohort.read_text(), "01\n02\n")
+        with self.csv.open(newline="") as source:
+            self.assertEqual(len(list(csv.DictReader(source))), 3)
 
     def test_run_creates_and_extends_a_sheet_of_ready_artifacts(self):
         relative = "qc/human_review.csv"

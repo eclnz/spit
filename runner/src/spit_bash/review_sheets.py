@@ -70,7 +70,7 @@ def prepare_sheets(
                 created.add(path)
                 recorded.clear()
                 recorded.update(
-                    (key, Recorded(1, row[REVISION_COLUMN])) for key, row in rows.items() if REVISION_COLUMN in row
+                    (key, Recorded((row[REVISION_COLUMN],))) for key, row in rows.items() if REVISION_COLUMN in row
                 )
                 changed = True
             else:
@@ -125,20 +125,15 @@ def _append(path: Path, rows: dict[str, dict[str, str]], recorded: dict[str, Rec
             added = {
                 key: row
                 for key, row in rows.items()
-                if REVISION_COLUMN in row
-                and (
-                    (entry := recorded.get(key)) is None
-                    or entry.rows != counts.get(key, 0)
-                    or entry.revision not in (row[REVISION_COLUMN], row.get(LEGACY_REVISION))
-                )
+                if REVISION_COLUMN in row and not _judged(recorded.get(key), counts.get(key, 0), _accepted(row))
             }
         else:
             revision = header.index(REVISION_COLUMN)
-            seen = {cells[column].strip(): cells[revision].strip() for cells in reader if len(cells) == len(header)}
+            seen = {(cells[column].strip(), cells[revision].strip()) for cells in reader if len(cells) == len(header)}
             added = {
                 key: row
                 for key, row in rows.items()
-                if REVISION_COLUMN in row and seen.get(key) not in (row[REVISION_COLUMN], row.get(LEGACY_REVISION))
+                if REVISION_COLUMN in row and not any((key, value) in seen for value in _accepted(row))
             }
         if not added:
             return 0, False
@@ -147,6 +142,17 @@ def _append(path: Path, rows: dict[str, dict[str, str]], recorded: dict[str, Rec
         file.write(separator + _write(header, added, include_header=False, ending=ending))
         if REVISION_COLUMN not in header:
             for key, row in added.items():
-                recorded[key] = Recorded(counts.get(key, 0) + 1, row[REVISION_COLUMN])
+                entry = recorded.get(key)
+                count = counts.get(key, 0)
+                known = entry.revisions if entry is not None and len(entry.revisions) == count else ("",) * count
+                recorded[key] = Recorded((*known, row[REVISION_COLUMN]))
             return len(added), True
         return len(added), False
+
+
+def _accepted(row: dict[str, str]) -> tuple[str, ...]:
+    return tuple(value for value in (row[REVISION_COLUMN], row.get(LEGACY_REVISION)) if value)
+
+
+def _judged(entry: Recorded | None, count: int, accepted: tuple[str, ...]) -> bool:
+    return entry is not None and len(entry.revisions) == count and any(value in entry.revisions for value in accepted)

@@ -47,7 +47,7 @@ if [ ! -x "$PRIVATE/venv/bin/spit-bash" ]; then
   uv venv -q "$PRIVATE/venv"
   VIRTUAL_ENV="$PRIVATE/venv" uv pip install -q "$REPO/runner"
 fi
-cp "$REPO/runner/tests/fakeslurm/"* "$PRIVATE/slurm/"
+find "$REPO/runner/tests/fakeslurm" -maxdepth 1 -type f -exec cp {} "$PRIVATE/slurm/" \;
 
 python3 "$S/make_data.py" "$R" "$variant"
 python3 "$HARNESS/build_guide.py" "$R/GUIDE.md"

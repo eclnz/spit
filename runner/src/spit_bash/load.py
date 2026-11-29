@@ -7,7 +7,7 @@ import os
 from dataclasses import replace
 from itertools import chain
 from pathlib import Path, PurePosixPath
-from typing import Iterable, Iterator, TextIO
+from typing import Iterable, Iterator, Mapping, TextIO
 
 from pydantic import ValidationError
 
@@ -346,11 +346,12 @@ def load_dag(
     bypass_verdicts: bool = False,
     stale_review_makers: frozenset[int] = frozenset(),
     runner_folder: Path | None = None,
+    moved: Mapping[str, str] | None = None,
 ) -> Dag:
     enabled = gc.isenabled()
     gc.disable()
     try:
-        return _load(source, root_override, bypass_verdicts, stale_review_makers, runner_folder)
+        return _load(source, root_override, bypass_verdicts, stale_review_makers, runner_folder, moved)
     finally:
         if enabled:
             gc.enable()
@@ -362,6 +363,7 @@ def _load(
     bypass_verdicts: bool,
     stale_review_makers: frozenset[int],
     runner_folder: Path | None = None,
+    moved: Mapping[str, str] | None = None,
 ) -> Dag:
     try:
         document = SpitDag.model_validate_json(source.read())
@@ -426,6 +428,7 @@ def _load(
             paths,
             stale_review_makers,
             review_record.read(runner_folder or paths.layout.folder),
+            moved,
         )
     )
     pending: dict[str, set[int]] = {"before": set(), "after": set()}
