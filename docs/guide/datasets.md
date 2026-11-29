@@ -423,11 +423,11 @@ spit-bash run study.spitdag
 
 `spit dag` describes potential work. Each runner invocation reads the current CSVs, reuses eligible work and reports which artifacts are ready to inspect.
 
-If the verdict file named in the recipe is missing and artifacts are ready to inspect, `spit-bash run` creates it before printing the review summary. Open the file shown in the summary, inspect the paths in `@evidence`, and fill in `verdict` and an optional `reason`. Leave a verdict blank to keep it pending. Later runs add a row for each newly ready artifact or revision. If the artifact or its evidence changes, enter a new verdict on its last row. The earlier rows retain their verdicts and reasons. The runner fills in `@artifact` and `@revision`.
+If the verdict file named in the recipe is missing and artifacts are ready to inspect, `spit-bash run` creates it before printing the review summary. Open the file shown in the summary, inspect the paths in `@evidence`, and fill in `verdict` and an optional `reason`. Leave a verdict blank to keep it pending. Later runs add a row for each newly ready artifact or revision. If the artifact or its evidence changes, enter a new verdict on its last row. The earlier rows retain their verdicts and reasons. The runner fills in `@artifact` and `@revision`. A revision stands for the contents of the artifact and its evidence, not where they are, so outputs moved with `--move-files` keep their verdicts. `spit-bash plan` lists each review's pending artifacts and where to record them, and warns when a run will make again an output that has a verdict: the verdict still holds if the output comes out the same.
 
 ### Verdict files
 
-A verdict file is a CSV, quoted as spreadsheets write it, named by the recipe relative to the recipe's folder. One file belongs to each review. `spit` never reads it: the runner reads and checks it each time it runs.
+A verdict file is a CSV, quoted as spreadsheets write it, named by the recipe relative to the recipe's folder. The runner writes a new sheet with plain line endings, and adds rows to an existing one in the line endings it already has. One file belongs to each review. `spit` never reads it: the runner reads and checks it each time it runs.
 
 You can also supply a CSV with standing verdicts by dimension. These verdicts apply across revisions.
 

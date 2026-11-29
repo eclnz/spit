@@ -13,6 +13,8 @@ from .model import Dag, DagError
 from .plan import Decision
 from .report.reviews import Readiness, ReviewReport, Waiting
 
+LEGACY_REVISION = "@path-revision"
+
 
 def prepare_sheets(dag: Dag, reports: list[ReviewReport], decisions: tuple[Decision, ...]) -> set[Path]:
     selected = {decision.job.id for decision in decisions}
@@ -32,17 +34,18 @@ def prepare_sheets(dag: Dag, reports: list[ReviewReport], decisions: tuple[Decis
                 continue
             if target.target.stale_makers - selected:
                 continue
-            revision = None
+            revision = legacy = None
             if target.target.revisioned:
-                revision = review_evidence.revision(dag, (target.target.path, *target.target.evidence), hashes)
-                if revision is None:
+                found = review_evidence.revisions(dag, (target.target.path, *target.target.evidence), hashes)
+                if found is None:
                     continue
+                revision, legacy = found
             identity = target.target.identity
             sheets.setdefault(path, {})[identity] = {
                 **dict(target.target.entities),
                 ARTIFACT_COLUMN: identity,
                 EVIDENCE_COLUMN: "\n".join(map(str, target.evidence_files or (target.file,))),
-                **({REVISION_COLUMN: revision} if revision is not None else {}),
+                **({REVISION_COLUMN: revision, LEGACY_REVISION: legacy} if revision is not None else {}),
             }
 
     created = set()
@@ -58,9 +61,11 @@ def prepare_sheets(dag: Dag, reports: list[ReviewReport], decisions: tuple[Decis
     return created
 
 
-def _write(header: tuple[str, ...], rows: dict[str, dict[str, str]], *, include_header: bool) -> bytes:
+def _write(
+    header: tuple[str, ...], rows: dict[str, dict[str, str]], *, include_header: bool, ending: str = "\n"
+) -> bytes:
     text = io.StringIO(newline="")
-    writer = csv.DictWriter(text, header, extrasaction="ignore")
+    writer = csv.DictWriter(text, header, extrasaction="ignore", lineterminator=ending)
     if include_header:
         writer.writeheader()
     writer.writerows(rows[key] for key in sorted(rows))
@@ -94,11 +99,12 @@ def _append(path: Path, rows: dict[str, dict[str, str]]) -> None:
             added = {
                 key: row
                 for key, row in rows.items()
-                if REVISION_COLUMN in row and row[REVISION_COLUMN] != seen.get(key)
+                if REVISION_COLUMN in row and seen.get(key) not in (row[REVISION_COLUMN], row.get(LEGACY_REVISION))
             }
         else:
             identities = {cells[column].strip() for cells in reader if len(cells) == len(header)}
             added = {key: row for key, row in rows.items() if key not in identities}
         if added:
-            separator = b"" if original.endswith((b"\n", b"\r")) else b"\r\n"
-            file.write(separator + _write(header, added, include_header=False))
+            ending = "\r\n" if b"\r\n" in original else "\n"
+            separator = b"" if original.endswith((b"\n", b"\r")) else ending.encode("ascii")
+            file.write(separator + _write(header, added, include_header=False, ending=ending))

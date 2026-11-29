@@ -313,7 +313,7 @@ def report_failures(dag: Dag, summary: Summary, verbose: bool) -> None:
             print(f"[{result.job.id}] not run: job {result.caused_by} failed", file=sys.stderr)
 
 
-def summary_line(summary: Summary, held: int = 0, rejected: int = 0) -> str:
+def summary_line(summary: Summary, held: int = 0, rejected: int = 0, current_rejected: int = 0) -> str:
     not_run = len(summary.not_run)
     line = (
         f"{summary.done} done, "
@@ -322,7 +322,9 @@ def summary_line(summary: Summary, held: int = 0, rejected: int = 0) -> str:
         + (f"{not_run} not run (an upstream job failed), " if not_run else "")
         + (f"{held} held for review, " if held else "")
         + (f"{rejected} not required, " if rejected else "")
-        + f"{summary.current} current, "
+        + f"{summary.current} current"
+        + (f" ({current_rejected} made what a review rejected)" if current_rejected else "")
+        + ", "
         + (f"{summary.kept} kept (upstream reran with unchanged output), " if summary.kept else "")
         + f"{summary.blocked} blocked"
     )
@@ -347,6 +349,13 @@ def pruned_line(pruned: runs.Pruned, remaining: int) -> str:
             f"so {remaining} remain"
         )
     return line
+
+
+def remade_note(count: int) -> str:
+    return (
+        f"{_count(count, 'job')} will make again what a review has judged; a verdict still holds "
+        "for an output that comes out the same, and otherwise the review asks again"
+    )
 
 
 def released_note(count: int) -> str:

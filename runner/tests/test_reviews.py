@@ -170,6 +170,92 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn("chose 2 of 7 jobs", err)
 
+    def verdicts(self, *words):
+        with self.csv.open(newline="") as source:
+            reader = csv.DictReader(source)
+            header = reader.fieldnames
+            rows = list(reader)
+        for row, word in zip(rows[-len(words) :], words):
+            row["verdict"] = word
+        with self.csv.open("w", newline="") as output:
+            writer = csv.DictWriter(output, header, lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+        return rows
+
+    def test_a_new_sheet_has_plain_line_endings_and_an_old_one_keeps_its_own(self):
+        dag = self.saved()
+        self.run_saved(dag)
+        self.assertNotIn(b"\r", self.csv.read_bytes())
+        self.csv.write_bytes(self.csv.read_bytes().replace(b"\n", b"\r\n"))
+        (self.root / "data/03.txt").write_text("03\n")
+        dag = self.saved()
+        self.run_saved(dag)
+        text = self.csv.read_bytes()
+        self.assertIn(b"made[sub=03]", text)
+        self.assertEqual(text.count(b"\n"), text.count(b"\r\n"))
+
+    def test_moving_a_reviewed_output_keeps_its_verdict(self):
+        dag = self.saved()
+        self.run_saved(dag)
+        self.verdicts("pass", "pass")
+        self.run_saved(dag)
+        before = self.csv.read_bytes()
+        dag = self.saved(PIPELINE.replace("path made: work/{sub}.txt", "path made: moved/{sub}.txt"))
+        self.run_saved(dag, "--move-files")
+        self.run_saved(dag, "--move-files")
+        self.assertEqual(self.csv.read_bytes(), before)
+        self.assertEqual((self.root / "moved/01.txt").read_text(), "01\n")
+        self.assertEqual((self.root / "last/01.txt").read_text(), "01\n")
+        _, out, _ = call("plan", dag)
+        self.assertIn("are current", out)
+
+    def test_a_verdict_bound_to_the_paths_of_an_earlier_sheet_still_holds(self):
+        from spit_bash.load import load_dag
+        from spit_bash.review_evidence import revisions
+
+        dag = self.saved()
+        self.run_saved(dag)
+        loaded = load_dag(io.StringIO(Path(dag).read_text()), None)
+        with self.csv.open(newline="") as source:
+            reader = csv.DictReader(source)
+            header = reader.fieldnames
+            rows = list(reader)
+        for row in rows:
+            path = "work/" + row["@artifact"].split("=")[1].rstrip("]") + ".txt"
+            row["@revision"] = revisions(loaded, (path,), {})[1]
+            row["verdict"] = "pass"
+        with self.csv.open("w", newline="") as output:
+            writer = csv.DictWriter(output, header)
+            writer.writeheader()
+            writer.writerows(rows)
+        before = self.csv.read_bytes()
+        self.run_saved(dag)
+        self.assertEqual(self.csv.read_bytes(), before)
+        self.assertEqual((self.root / "last/01.txt").read_text(), "01\n")
+
+    def test_plan_warns_before_making_again_what_a_review_judged(self):
+        dag = self.saved()
+        self.run_saved(dag)
+        self.verdicts("pass", "fail")
+        self.run_saved(dag)
+        (self.root / "data/01.txt").write_text("changed\n")
+        _, out, err = call("plan", dag)
+        self.assertIn("1 job will make again what a review has judged", err)
+        self.assertIn("where 2 artifacts have a verdict on the last row", out)
+        report = self.run_saved(dag)
+        summary = next(line for line in report.splitlines() if " done, " in line)
+        self.assertIn("(1 made what a review rejected)", summary)
+
+    def test_a_long_list_of_ready_artifacts_is_cut_to_a_few(self):
+        for sub in ("03", "04", "05"):
+            (self.root / f"data/{sub}.txt").write_text(sub + "\n")
+        dag = self.saved()
+        report = self.run_saved(dag)
+        self.assertEqual(report.count("ready to inspect: "), 3)
+        self.assertIn("and 2 more ready to inspect, each with its evidence in", report)
+        self.assertEqual(self.run_saved(dag, "--verbose").count("ready to inspect: "), 5)
+
     def test_changed_review_inputs_require_a_fresh_verdict(self):
         pipeline = (
             QC_PIPELINE.replace("source raw : Text [sub]", "source raw : Text [sub]\nsource labels : Text [sub]")

@@ -201,6 +201,7 @@ def read_reviews(
         count = len(unmatched)
         targets = []
         applied = []
+        judged: list[str] = []
         for target in review.targets:
             artifact = target.artifact
             identity = _identity(artifact)
@@ -229,8 +230,10 @@ def read_reviews(
                 makers.add(maker)
             stale = stale_makers.intersection(makers) if revisioned else frozenset()
             if row is not None and revisioned:
-                current = None if stale else review_evidence.revision(paths, (artifact.path, *evidence_paths), hashes)
-                if current != row.revision:
+                on_disk = review_evidence.revisions(paths, (artifact.path, *evidence_paths), hashes)
+                if on_disk is not None and row.revision in on_disk:
+                    judged.append(artifact.path)
+                if stale or on_disk is None or row.revision not in on_disk:
                     row = None
                 else:
                     review_makers.update(makers)
@@ -280,6 +283,7 @@ def read_reviews(
                 tuple(applied),
                 () if path is None else tuple(sheets[path][0]),
                 sheet.generated,
+                tuple(judged),
             )
         )
     return ReviewDecisions(scopes, tuple(reports), overrides, dict(needs), select_pending, frozenset(review_makers))

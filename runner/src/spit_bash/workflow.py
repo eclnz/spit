@@ -194,10 +194,17 @@ def _prepare_plan(
         for line in listing(dag, decisions, command.verbose):
             print(line)
         if isinstance(command, PlanCommand):
-            for line in review_lines(review_reports(everything, decisions)):
+            for line in review_lines(review_reports(everything, decisions), verbose=command.verbose):
                 print(line)
     if movable:
         print(move_hint(movable), file=sys.stderr)
+    judged = {path for review in everything.reviews for path in review.judged}
+    remade = sum(
+        decision.status in (Status.RUN, Status.MAYBE) and not judged.isdisjoint(decision.job.output_paths)
+        for decision in decisions
+    )
+    if remade:
+        print(run_text.remade_note(remade), file=sys.stderr)
     rerunning = frozenset(decision.job.work.key for decision in decisions if decision.status is Status.RUN)
     found = () if everything.left_out else leftovers(everything, state.jobs, rerunning)
     if isinstance(command, PlanCommand):
@@ -337,7 +344,17 @@ def _finish_run(
         + sum(job.status.name.lower() == status.value for job in after.gated)
         for status in (Status.HELD, Status.REJECTED)
     }
-    print(run_text.summary_line(summary, gates[Status.HELD.value], gates[Status.REJECTED.value]), file=sys.stderr)
+    rejected_paths = {target.path for review in after.reviews for target in review.targets if target.rejected}
+    outcome = {result.job.id: result.settled for result in results}
+    current_rejected = sum(
+        (outcome.get(decision.job.id) or decision.status) is Status.SKIP
+        and not rejected_paths.isdisjoint(decision.job.output_paths)
+        for decision in decisions
+    )
+    print(
+        run_text.summary_line(summary, gates[Status.HELD.value], gates[Status.REJECTED.value], current_rejected),
+        file=sys.stderr,
+    )
     released = {job.id for job in everything.gated if job.status is Admission.HELD} - gated
     if released:
         print(run_text.released_note(len(released)), file=sys.stderr)
@@ -349,7 +366,7 @@ def _finish_run(
         print(f"error: {exc}", file=sys.stderr)
         failed = True
         created = set()
-    for line in review_lines(reviews, after_run=True, created=created):
+    for line in review_lines(reviews, after_run=True, created=created, verbose=command.verbose):
         print(line, file=sys.stderr)
     if command.planning.slurm and controller is not None:
         for line in controller.short_lines(results, state.jobs, run.name):
