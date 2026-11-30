@@ -163,9 +163,10 @@ Run checks on the artifact before the screen. A normal status of zero passes, an
 | `stage` | The stage of the step that made the job, outermost first, such as `["preprocess", "combine"]`; `[]` outside every stage. |
 | `origin` | Where the step that made the job is written, as `{"call": 0, "file": 1, "line": 14}`. See [Where jobs come from](#where-jobs-come-from). |
 | `inputs` | Each input port and the artifacts bound to it, in port order. A `one` port holds one artifact; a `many` port holds its collection in natural order. |
+| `identities` | Each [identity input](#identities) port, by name: `{}` for a job with none. Identity ports are not in `inputs`, and port numbers in `commands` and `collection` count `inputs` alone. |
 | `outputs` | Each output port and the artifact it writes. A single unnamed output is `output`. |
 | `seed_folders` | When present, a map from each seeded output folder port to the single input folder port that supplies its initial contents. |
-| `depends_on` | The jobs that write this job's inputs, including every producer of a directory view's members. |
+| `depends_on` | The jobs that write this job's inputs, including every producer of a directory view's members and of an identity port's members. |
 | `dependents` | The jobs that read this job's outputs. |
 | `commands` | The commands that write the outputs, run in order until one fails: see [Commands](#commands). `[]` for an operation with none. |
 | `verify` | The commands that check the inputs before `commands` run, in order; `[]` for none. Each is a list of arguments. |
@@ -271,6 +272,30 @@ A job's optional `missing` array gives each deferred input gap as a `message` an
 ```
 
 Each path names one of the job's inputs. A `join` part's text is each path, resolved against its artifact's root as a `path` part's is, joined with the separator; a path holding a nonempty separator cannot be split apart again, so refuse the job. A `list` part's text is the path of a file that holds each path, made absolute, followed by a newline, in order; an empty list is an empty file. Write the file when the job starts, before its `verify` commands, give the same file to every command and `verify` command of the job that names the same paths, and remove it when the job ends, whether it succeeds, fails or is cancelled. Neither part is a check's, a program or a redirection. The file's own path is not part of the work: see [Identifying work](#identifying-work). Version 15 added these parts.
+
+### Identities
+
+An identity port holds a product's identities, with no files, for a job that reports which of them made it through:
+
+```json
+{"product": "subject", "status": "dropped", "dimensions": ["sub"], "members": [ARTIFACT, ...]}
+```
+
+- `members` are the product's artifacts the call's selection matched, in natural order, in the same form as `inputs`. A runner never reads, hashes or requires their files.
+- `status` is `kept`, `dropped`, or `null` for both.
+- `dimensions` are the product's, which name each member, including a member no artifact stands for.
+
+A runner gives each member a fate before the job runs. A member is dropped when a review or flag rejects it, or when the job that makes it is not required: an input was rejected, or its collection fell below its `minimum`. Each dropped member has a reason and the product where it was dropped. For a collection, the reason counts the members lost and gives theirs. A [removal](#removal) whose `found` is not `null` adds a dropped member for each of its groups that names every one of `dimensions`, at `recipe`, with the rule's `reason`. A member waiting for a verdict holds the job.
+
+A command reads the port through `identities` parts, which a runner replaces before it identifies the job's work, so a changed fate changes the work and reruns the job:
+
+```json
+[{"identities": "roster", "join": {"dim": "sub"}, "separator": ","}]
+[{"identities": "roster", "join": "reason", "separator": ";"}]
+[{"identities": "roster", "list": true}]
+```
+
+A `join` part is one argument: each member's value of the dimension, or its `status` (`kept` or `dropped`), `reason` or `at`, empty for a kept member, joined with the separator. A `list` part is the path of a CSV file, written as a `list` part's file is, with a header of `dimensions`, `status`, `reason` and `at`, and a row for each member. Version 20 added identity ports.
 
 ### Standard input and output
 
@@ -454,4 +479,4 @@ What each version added, for a reader that must know which fields to expect.
 - Version 17 added runtime gates and collection members.
 - Version 18 added [calculations](#calculations).
 - Version 19 added bound [review evidence](#reviews).
-- Version 20 added each review's `kind`, for [flags](#reviews).
+- Version 20 added each review's `kind`, for [flags](#reviews), and each job's [`identities`](#identities).

@@ -48,7 +48,7 @@ type placement = Dims of string list | Here
 
 type extension = Replace of string | Append of string
 
-type shape = File of extension option | Folder | Folder_from of string | View
+type shape = File of extension option | Folder | Folder_from of string | View | Identities
 
 type constraint_ = Min of int
 
@@ -72,12 +72,15 @@ type iteration =
   | First of string
   | Last of string
 
+type fate = Kept | Dropped
+
 type arg = {
   span : span;
   artifact_span : span;
   key : string located option;
   artifact : reference;
   iterations : iteration located list;
+  identities : fate option option;
 }
 
 type call = { span : span; callee_span : span; callee : reference; args : arg list }

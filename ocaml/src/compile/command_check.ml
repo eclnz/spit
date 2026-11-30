@@ -37,9 +37,19 @@ let property context name property =
         | File (Some (Replace _)) -> Ok ()
         | _ -> error (Problem.Stem_needs_extension name))
 
+let identities context name =
+  match input context name with
+  | Some index -> context.params.(index).representation = Identities
+  | None -> false
+
 let check_expansion context expansion =
   let* () = verify_access context expansion in
   match expansion with
+  | Port name | Property (name, _) | Dimension (name, _) | Function ("join", [ name; _ ])
+    when identities context name ->
+      error (Problem.Identities_read name)
+  | Function ("join_field", [ name; _; _ ]) ->
+      if identities context name then Ok () else error (Problem.Identity_field name)
   | Port name ->
       if
         input context name <> None

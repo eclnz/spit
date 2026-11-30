@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import csv
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 
-from . import review_evidence, schema
+from . import identities, review_evidence, schema
 from .files import content_hash
 from .model import Admission, AppliedVerdict, Dag, DagError, Review, Target
 from .review_record import Record, Recorded
@@ -424,16 +424,27 @@ def producers_of(jobs: list[schema.SpitJob]) -> Producers:
     return Producers(producers, ids)
 
 
+Cause = tuple[str, str]
+
+
 def effective(
-    document: schema.SpitDag, scopes: dict[Scope, Admission], producers: Producers, before: set[int], after: set[int]
+    document: schema.SpitDag,
+    scopes: dict[Scope, Admission],
+    producers: Producers,
+    before: set[int],
+    after: set[int],
+    reasons: Mapping[str, Cause] | None = None,
 ) -> Effective:
     excluded: dict[int, Admission] = {}
+    causes: dict[int, Cause] = {}
     affected: set[int] = set()
     unsettled: set[int] = set()
     jobs = []
     for job in document.jobs:
         pending = job.id in before or not unsettled.isdisjoint(job.depends_on)
-        selected = select_job(job, scopes, excluded, producers, include_held=pending)
+        selected = select_job(
+            job, scopes, excluded, producers, include_held=pending, reasons=reasons or {}, causes=causes
+        )
         if isinstance(selected, Admission):
             excluded[job.id] = selected
         else:
@@ -442,7 +453,36 @@ def effective(
                 affected.add(job.id)
             if pending or job.id in after:
                 unsettled.add(job.id)
+    jobs = identities.fill(
+        document,
+        jobs,
+        lambda path: scopes.get(Scope(path)) is Admission.REJECTED,
+        producers.paths.get,
+        excluded,
+        causes,
+        reasons or {},
+    )
     return Effective(document.model_copy(update={"jobs": jobs}), tuple(excluded.items()), frozenset(affected))
+
+
+def _made(job: schema.SpitJob) -> str:
+    return next((artifact.product for artifact in job.outputs.values()), job.operation)
+
+
+def _cause(
+    artifact: schema.Artifact,
+    paths: Iterable[str | None],
+    required: set[int],
+    reasons: Mapping[str, Cause],
+    causes: Mapping[int, Cause],
+) -> Cause:
+    for path in (artifact.path, *paths):
+        if path is not None and path in reasons:
+            return reasons[path]
+    for dep in sorted(required):
+        if dep in causes:
+            return causes[dep]
+    return ("rejected", artifact.product)
 
 
 def select_job(
@@ -452,9 +492,11 @@ def select_job(
     makers: Producers,
     *,
     include_held: bool = False,
+    reasons: Mapping[str, Cause] | None = None,
+    causes: dict[int, Cause] | None = None,
 ) -> schema.SpitJob | Admission:
     producers = makers.paths
-    if job.collection is None and not scopes and not excluded:
+    if job.collection is None and not scopes and not excluded and not job.identities:
         return job
     collection = job.collection
     ports = tuple(job.inputs.values())
@@ -466,6 +508,8 @@ def select_job(
     members: dict[int, list[tuple[str, ...]]] = {}
     available: dict[int, set[int]] = defaultdict(set)
     input_producers = set()
+    first: Cause | None = None
+    lost: list[str] = []
     for port, artifacts in enumerate(ports):
         keys = []
         for offset, artifact in enumerate(artifacts):
@@ -485,6 +529,8 @@ def select_job(
             )
             if collection is None or port not in many:
                 dependency = max(dependency, status)
+                if status is Admission.REJECTED and first is None:
+                    first = _cause(artifact, paths, required, reasons or {}, causes or {})
             else:
                 try:
                     key = tuple(artifact.entities[name] for name in collection.varied)
@@ -492,10 +538,26 @@ def select_job(
                     raise DagError(f"job {job.id} has a member missing dimension {exc}") from exc
                 keys.append(key)
                 pairs[key] = max(pairs[key], status)
+                if status is Admission.REJECTED:
+                    lost.append(_cause(artifact, paths, required, reasons or {}, causes or {})[0])
                 if include_held and required.isdisjoint(excluded):
                     available[port].add(offset)
         if port in many:
             members[port] = keys
+    roster: set[int] = set()
+    for port_of_identities in job.identities.values():
+        for artifact in port_of_identities.members:
+            paths = makers.paths_of(artifact)
+            required = {producers[path] for path in paths if path in producers}
+            roster.update(required)
+            status = max(
+                scopes.get(Scope(artifact.path), Admission.OPEN),
+                *(scopes.get(Scope(path), Admission.OPEN) for path in paths if path is not None),
+                *(excluded.get(dep, Admission.OPEN) for dep in required),
+            )
+            if status is Admission.HELD and not include_held:
+                dependency = max(dependency, Admission.HELD)
+    input_producers |= roster
     if input_producers != set(job.depends_on):
         raise DagError(f"job {job.id} dependencies do not match its input producers")
     if collection is not None:
@@ -507,6 +569,12 @@ def select_job(
         possible = sum(status is not Admission.REJECTED for status in pairs.values())
         if possible < collection.minimum:
             dependency = Admission.REJECTED
+            why = "; ".join(dict.fromkeys(lost))
+            first = (
+                f"{len(pairs) - possible} of {len(pairs)} members dropped; {collection.minimum} needed"
+                + (f" ({why})" if why else ""),
+                _made(job),
+            )
         elif not include_held and any(status is Admission.HELD for status in pairs.values()):
             dependency = max(dependency, Admission.HELD)
     keep = {
@@ -522,6 +590,8 @@ def select_job(
     commands = [run.model_copy(update={"command": _command(job, run.command, keep)}) for run in job.commands]
     verify = [_command(job, command, keep) for command in job.verify]
     if dependency is not Admission.OPEN:
+        if dependency is Admission.REJECTED and causes is not None:
+            causes[job.id] = first or ("an input was rejected", _made(job))
         return dependency
     inputs = {
         name: (
@@ -545,7 +615,10 @@ def select_job(
                 for gap in job.missing
                 if gap.member is None or pairs.get(tuple(gap.member)) is not Admission.REJECTED
             ],
-            "depends_on": sorted({producers[path] for path in paths if path in producers}),
+            "depends_on": sorted(
+                {producers[path] for path in paths if path in producers}
+                | {dep for dep in roster if dep not in excluded}
+            ),
             "commands": commands,
             "verify": verify,
             "checks": checks,

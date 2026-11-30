@@ -46,7 +46,8 @@ let artifact_json with_ids resolved paths id =
             (match product.shape with
             | File _ -> "file"
             | Folder | Folder_from _ -> "folder"
-            | View -> "directory_view") );
+            | View -> "directory_view"
+            | Identities -> invalid_arg "the schema gives identities to input ports only") );
       ]
     @
     if view then
@@ -72,7 +73,10 @@ let collection_json resolved (step : step) params =
           [
             ( "ports",
               List
-                (Array.to_list (Array.mapi (fun i (p : param) -> (i, p.many)) params)
+                (Array.to_list
+                   (Array.mapi
+                      (fun i (p : param) -> (Command.file_port params i, p.many && p.representation <> Identities))
+                      params)
                 |> List.filter_map (fun (i, many) -> if many then Some (Number i) else None)) );
             ( "varied",
               strings
@@ -124,13 +128,36 @@ let job_json provenance with_ids resolved paths dependents (job : job) commands 
   let step = resolved.checked.steps.(job.step) in
   let params = Array.of_list step.operation.params
   and outputs = Array.of_list step.operation.outputs in
+  let ports = Array.to_list (Array.mapi (fun i ids -> (i, params.(i), step.args.(i), ids)) job.inputs) in
   let inputs =
-    Array.to_list
-      (Array.mapi
-         (fun i ids ->
-           let value = list (artifact_json with_ids resolved paths) (Array.to_list ids) in
-           (params.(i).name, value))
-         job.inputs)
+    List.filter_map
+      (fun (_, (param : param), _, ids) ->
+        if param.representation = Identities then None
+        else Some (param.name, list (artifact_json with_ids resolved paths) (Array.to_list ids)))
+      ports
+  in
+  let identities =
+    List.filter_map
+      (fun (index, (param : param), (arg : arg), ids) ->
+        if param.representation <> Identities then None
+        else
+          let product = Data.product resolved.checked step.inputs.(index) in
+          let status =
+            match arg.identities with
+            | Some (Some Kept) -> Text "kept"
+            | Some (Some Dropped) -> Text "dropped"
+            | Some None | None -> Null
+          in
+          Some
+            ( param.name,
+              Object
+                [
+                  ("product", Text product.name);
+                  ("status", status);
+                  ("dimensions", strings (Array.to_list (Array.map (symbol_text resolved.checked.symbols) product.dims)));
+                  ("members", list (artifact_json with_ids resolved paths) (Array.to_list ids));
+                ] ))
+      ports
   in
   let output_fields =
     Array.to_list
@@ -145,6 +172,7 @@ let job_json provenance with_ids resolved paths dependents (job : job) commands 
        ("stage", strings step.stage);
        ("origin", provenance.Provenance.origins.(job.step));
        ("inputs", Object inputs);
+       ("identities", Object identities);
        ("outputs", Object output_fields);
        ("depends_on", list (fun id -> Number (Job_id.number id)) job.depends_on);
        ( "dependents",
@@ -243,8 +271,11 @@ let review_targets resolved kind name =
     (fun (job : job) ->
       let step = resolved.checked.steps.(job.step) in
       let operation = step.operation in
+      let params = Array.of_list operation.params in
       List.iteri
-        (fun port ((param : param), ids) ->
+        (fun index ((param : param), ids) ->
+          let port = Command.file_port params index in
+          if param.representation <> Identities then
           Array.iter
             (fun id ->
               let product = Data.product resolved.checked (Data.artifact resolved id).product in
@@ -331,7 +362,7 @@ let write ?(tools = []) ?(reviews = []) ?(removed = []) resolved paths ~root ~ou
         &&
         match (Data.product resolved.checked artifact.product).shape with
         | Folder | Folder_from _ -> true
-        | File _ | View -> false)
+        | File _ | View | Identities -> false)
       all
   in
   let* _ =

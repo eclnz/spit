@@ -136,7 +136,7 @@ let implementations problems declarations operations names =
   in
   (commands, verifies, calculations)
 
-let is_folder = function Folder | Folder_from _ -> true | File _ | View -> false
+let is_folder = function Folder | Folder_from _ -> true | File _ | View | Identities -> false
 
 type context = {
   strict : bool;
@@ -308,7 +308,7 @@ let get ctx id =
 
 let driver symbols names name (params : param array) selections =
   let indices = List.init (Array.length params) Fun.id in
-  let many = List.filter (fun i -> params.(i).many) indices in
+  let many = List.filter (fun i -> params.(i).many && params.(i).representation <> Identities) indices in
   let candidates = List.filter (fun i -> Array.length selections.(i).each = 0) indices in
   let chosen =
     match (many, candidates) with
@@ -450,14 +450,19 @@ let check_step ctx (raw : raw_step) =
               File (Some (Option.value ext ~default:(Replace "")))
           | shape -> shape
         in
+        let identities = params.(i).representation = Identities in
         let matches =
           match (params.(i).representation, actual) with
+          | Identities, _ -> true
           | File (Some _), File (Some (Replace found)) -> List.mem found params.(i).extensions
           | File (Some expected), File (Some found) -> expected = found
           | Folder, (Folder | Folder_from _) | View, View -> true
           | _ -> false
         in
-        if matches then Ok ()
+        if identities <> (args.(i).identities <> None) then
+          error ~span:args.(i).artifact_span
+            (Problem.Identities_argument { port = params.(i).name; identities })
+        else if matches then Ok ()
         else
           error ~span:args.(i).artifact_span
             (Problem.Syntax

@@ -170,6 +170,12 @@ let rec extension ?(list = false) value =
       | _ -> require value "expected an extension such as \".csv\" or \".nii.gz\"")
 
 let rec descriptor context value =
+  match value.node with
+  | Name "IDENTITIES" ->
+      if context <> `Input then require value "IDENTITIES is only valid on input ports"
+  | _ -> called_descriptor context value
+
+and called_descriptor context value =
   let name, args = call value in
   if name = "MANY" then (
     if context <> `Input then require value "MANY is only valid on input ports";
@@ -188,7 +194,7 @@ let rec descriptor context value =
       | "FILE" -> [ "type"; "ext"; "dims"; "under"; "check"; "screen"; "review"; "flag" ]
       | "FOLDER" -> [ "type"; "dims"; "seed"; "check"; "screen"; "review"; "flag" ]
       | "VIEW" -> [ "type" ]
-      | _ -> require value "expected FILE(...), FOLDER(...) or VIEW(...)"
+      | _ -> require value "expected FILE(...), FOLDER(...), VIEW(...) or IDENTITIES"
     in
     if context = `Source && name = "VIEW" then require value "a source cannot be a VIEW";
     let fields = bind value.span parameters args in
@@ -215,8 +221,20 @@ let rec descriptor context value =
 
 let selection_keys = [ "vary"; "each"; "same"; "where"; "first"; "last" ]
 
-let selection value =
+let rec selection value =
   match value.node with
+  | Call ({ node = Name "IDENTITIES"; _ }, args) ->
+      let fields = bind value.span [ "of"; "status" ] args in
+      let inner = required value.span "of" fields in
+      (match inner.node with
+      | Call _ -> require inner "IDENTITIES takes a source or product, with any selection"
+      | _ -> selection inner);
+      optional "status"
+        (fun v ->
+          match name_value v with
+          | "kept" | "dropped" -> ()
+          | _ -> require v "an identity port's status is `kept` or `dropped`")
+        fields
   | Name _ -> ()
   | Select ({ node = Name _; _ }, fields) ->
       unique (List.map fst fields);

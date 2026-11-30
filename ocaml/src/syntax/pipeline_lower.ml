@@ -28,7 +28,12 @@ let literal (value : expr) =
 
 let names value = List.map Schema.name_value (Schema.list_value value)
 
-let descriptor value =
+let rec descriptor (value : expr) =
+  match value.node with
+  | Name "IDENTITIES" -> (None, Identities, [])
+  | _ -> called_descriptor value
+
+and called_descriptor value =
   let name, args = Schema.call value in
   let parameters =
     match name with
@@ -208,7 +213,24 @@ let setting operation artifact (entry : entry) =
       wrap (Setting.Resources (operation, [ (key, literal (Schema.entry_value entry)) ]))
   | _ -> []
 
-let selection key (value : expr) =
+let rec selection key (value : expr) =
+  match value.node with
+  | Call ({ node = Name "IDENTITIES"; _ }, args) ->
+      let fields = Schema.bind value.span [ "of"; "status" ] args in
+      let fate =
+        match List.assoc_opt "status" fields with
+        | None -> None
+        | Some status -> (
+            match Schema.name_value status with
+            | "kept" -> Some Kept
+            | "dropped" -> Some Dropped
+            | _ -> fail status.span "an identity port's status is `kept` or `dropped`")
+      in
+      let inner = selection key (Schema.required value.span "of" fields) in
+      { inner with span = value.span; identities = Some fate }
+  | _ -> plain_selection key value
+
+and plain_selection key (value : expr) =
   let artifact, fields =
     match value.node with
     | Name _ -> (value, [])
@@ -240,6 +262,7 @@ let selection key (value : expr) =
     artifact = reference artifact;
     iterations =
       List.stable_sort (fun a b -> Int.compare (rank a) (rank b)) (List.map iteration fields);
+    identities = None;
   }
 
 let binding (entry : entry) =
@@ -295,7 +318,7 @@ let param (arg : argument) =
   ( {
       span = arg.value.span;
       name = key.value;
-      many;
+      many = many || representation = Identities;
       representation;
       extensions = extensions fields;
       typ;

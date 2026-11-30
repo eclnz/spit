@@ -109,8 +109,31 @@ class CalculatePart(SchemaModel):
     calculate: JsonValue
 
 
+class DimensionField(SchemaModel):
+    dim: NonEmpty
+
+
+class IdentityPart(SchemaModel):
+    identities: NonEmpty
+    join: DimensionField | Literal["reason", "status", "at"] | None = None
+    separator: str | None = None
+    list: bool | None = None
+
+    @model_validator(mode="after")
+    def _one(self) -> IdentityPart:
+        if (self.join is None) == (self.list is None) or (self.join is not None) != (self.separator is not None):
+            raise ValueError("an identities part either joins a field with a separator or is a list")
+        return self
+
+
+class TablePart(SchemaModel):
+    table: list[list[str]]
+
+
 CommandPart = (
     CalculatePart
+    | IdentityPart
+    | TablePart
     | MemberPart
     | JoinedValuesPart
     | str
@@ -244,11 +267,19 @@ class MissingInput(SchemaModel):
     member: list[str] | None
 
 
+class IdentityPort(SchemaModel):
+    product: NonEmpty
+    status: Literal["kept", "dropped"] | None
+    dimensions: list[NonEmpty]
+    members: list[Artifact]
+
+
 class SpitJob(SchemaModel):
     id: JobId
     operation: NonEmpty
     stage: list[str]
     inputs: dict[NonEmpty, list[Artifact]]
+    identities: dict[NonEmpty, IdentityPort] = Field(default_factory=dict)
     outputs: Annotated[dict[NonEmpty, Artifact], Field(min_length=1)]
     seed_folders: dict[NonEmpty, NonEmpty] | None = None
     collection: Collection | None = None

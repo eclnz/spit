@@ -52,6 +52,44 @@ Members have deterministic dimension-value order. `{items}` expands to their pat
 
 When two collection ports vary the same dimensions, their member identities must pair. Reversing the order of the same varied dimensions does not change those pairs. A missing ordinary member is an error; screens and reviews can defer admission to the runner. See [human review](datasets.md#human-review).
 
+## Identities
+
+An `IDENTITIES` input takes a product's identities, with no files: each member is one of the product's dimension values, with its fate. A report can say which subjects made it through and which did not, and why, without reading the dataset itself:
+
+<!-- spit-doc: pipeline
+--- data
+s1/a.txt
+s1/b.txt
+s2/a.txt
+-->
+
+```spit
+root: "data"
+flag: motion
+source scan: FILE(Text, ext: ".txt", dims: [sub, ses], flag: [motion])
+    path: "{sub}/{ses}"
+operation pool: (sessions: MANY(FILE(Text, ext: ".txt"))) -> FILE(Text, ext: ".txt")
+    command: cat {sessions} > {output}
+operation report: (subjects: MANY(FILE(Text, ext: ".txt")), roster: IDENTITIES) -> FILE(Text, ext: ".csv")
+    command: cp {LIST(roster)} {output}
+product subject: pool(scan[vary: [ses]])
+    path: "out/{sub}"
+product summary: report(subject[vary: [sub]], IDENTITIES(subject[vary: [sub]]))
+    path: "summary"
+```
+
+`IDENTITIES(subject[vary: [sub]])` passes every identity of `subject` that the selection matches, as a `MANY` input would. `status: kept` passes only the members that made it through, and `status: dropped` only those that did not. A member is dropped when a [flag](datasets.md#flags), a review or a screen rejects it, when something it needs was dropped, when its collection falls below its `min`, or when a recipe's [counting rule](datasets.md#exclusions) removes its group. A plain recipe `exclude:` removes data that was never part of the analysis, and its identities do not appear.
+
+A command reads an identity port only as text:
+
+- `{JOIN(VALUE(roster, dim: sub))}` joins each member's `sub`;
+- `{JOIN(STATUS(roster))}` joins `kept` or `dropped` for each;
+- `{JOIN(REASON(roster), separator: ";")}` joins why each was dropped, empty for one that was kept;
+- `{JOIN(AT(roster))}` joins the product where each was dropped, or `recipe`;
+- `{LIST(roster)}` is a CSV with a column for each dimension, then `status`, `reason` and `at`.
+
+The job runs after the jobs that make the product's members, as it would for a file input, but reads none of their files. A member waiting for review holds it. A changed fate, such as a new flag, changes what the command receives, so the job runs again.
+
 ## Broadcasting
 
 A dimension appearing only on a secondary input is introduced explicitly with `each`. Here every site's mean is paired with every scenario:

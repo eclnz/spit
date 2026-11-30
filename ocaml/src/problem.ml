@@ -51,6 +51,8 @@ type t =
   | Builtin_unknown of string
   | Projection_missing of string
   | Collection_function of string
+  | Identities_read of string
+  | Identity_field of string
   | Scalar_input of string
   | Function_unknown
   | Many_whole_argument
@@ -197,6 +199,7 @@ type t =
   | Inside_output_folder of { product : string; folder : string; path : string }
   | Review_unknown of string
   | Flag_unknown of string
+  | Identities_argument of { port : string; identities : bool }
   | Review_evidence_unknown of { product : string; evidence : string }
   | Review_evidence_dimension of { product : string; evidence : string; dimension : string }
   | Review_dependency_cycle of string list
@@ -300,6 +303,11 @@ let parts = function
   | Builtin_unknown name -> (name, "unsupported command built-in")
   | Projection_missing name -> (name, "input lacks the projected dimension")
   | Collection_function name -> (name, "join and list require a many input")
+  | Identities_read name ->
+      ( name,
+        "an identity port has no files: read it with JOIN(VALUE(" ^ name ^ ", dim: ...)), JOIN(REASON("
+        ^ name ^ ")), JOIN(STATUS(" ^ name ^ ")), JOIN(AT(" ^ name ^ ")) or LIST(" ^ name ^ ")" )
+  | Identity_field name -> (name, "REASON, STATUS and AT read an identity port, which this is not")
   | Scalar_input name -> (name, "scalar requires one input file")
   | Function_unknown -> ("command", "unknown command function")
   | Many_whole_argument -> ("command", "a many placeholder must fill an unquoted whole argument")
@@ -574,6 +582,10 @@ let parts = function
   | Review_unknown name ->
       (name, "unknown review: declare it with `review: " ^ name ^ "` in the pipeline")
   | Flag_unknown name -> (name, "unknown flag: declare it with `flag: " ^ name ^ "` in the pipeline")
+  | Identities_argument { port; identities = true } ->
+      (port, "this port takes identities: pass `IDENTITIES(product)`, which may carry a selection")
+  | Identities_argument { port; identities = false } ->
+      (port, "`IDENTITIES(...)` passes identities, but this port takes files; pass the product itself")
   | Review_evidence_unknown { product; evidence } ->
       (product, "unknown evidence product `" ^ evidence ^ "`")
   | Review_evidence_dimension { product; evidence; dimension } ->

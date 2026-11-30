@@ -28,6 +28,7 @@ from .schema import (
     SpitDag,
     SpitJob,
     StemPart,
+    TablePart,
 )
 
 
@@ -54,6 +55,8 @@ def _command(command: Command, folder: str | None = None, shown: dict[str, str] 
                 parts.append(_join(part, shown))
             elif isinstance(part, ListPart):
                 parts.append(lists.ListRead(tuple(part.list)))
+            elif isinstance(part, TablePart):
+                parts.append(lists.ListRead((), tuple(tuple(row) for row in part.table)))
             elif isinstance(part, PathPart):
                 parts.append(shown.get(part.path, part.path))
             elif isinstance(part, DirPart):
@@ -436,7 +439,16 @@ def _load(
         for scope, screen, _ in entries:
             if scope not in reviews.overrides:
                 pending[screen.when].add(job_id)
-    effective = gates.effective(document, reviews.scopes, producers_of, pending["before"], pending["after"])
+    reasons = {
+        target.path: (
+            target.reason or (f"flagged in {review.name}" if review.flag else f"failed review {review.name}"),
+            target.identity.split("[", 1)[0],
+        )
+        for review in reviews.reports
+        for target in review.targets
+        if target.rejected
+    }
+    effective = gates.effective(document, reviews.scopes, producers_of, pending["before"], pending["after"], reasons)
     document = effective.document
     identities = tools.identify(document.tools, root) if document.tools else {}
     external_paths = tuple(artifact.path for artifact in document.external_inputs)
