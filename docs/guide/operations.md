@@ -48,6 +48,8 @@ Declare operations at file level. Choose one implementation: a shell `command`, 
 | `{JOIN(items)}` | One comma-separated argument of paths |
 | `{JOIN(VALUE(items, dim: day), separator: ";")}` | One argument of joined dimension values |
 | `{LIST(items)}` | A generated file containing one path per line |
+| `{JOIN(REASON(roster))}`, `{JOIN(STATUS(roster))}`, `{JOIN(AT(roster))}` | For an [identity input](pipelines.md#identities), each member's reason, fate or where it was dropped |
+| `{LIST(roster)}` | For an identity input, a generated CSV of every member's dimensions, status, reason and place |
 | `{SCALAR(offset, min: 0, max: 10)}` | The number read from an input file at execution, with optional bounds |
 | `{DIR(report)}`, `{STEM(report)}`, `{PREFIX(report)}` | Directory, stem, or path without its declared extension |
 | `{HERE()}` | Directory of the file declaring the operation |

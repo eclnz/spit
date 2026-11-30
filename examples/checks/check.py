@@ -80,7 +80,7 @@ def check_entry(binary, work, entry, logs):
     run = Run(binary, work, logs)
     pipeline, recipe = entry["pipeline"], entry["recipe"]
     run.cli("check-pipeline", ["check", pipeline])
-    direct = run.cli("direct-recipe", ["dag", recipe, "--json"])
+    direct = run.cli("direct-recipe", ["dag", recipe])
     saved = logs / "jobs.spitdag"
     run.cli("save-dag", ["dag", recipe, "-o", saved])
     dag = json.loads(saved.read_text())
@@ -123,11 +123,11 @@ def probes(binary, repo, manifest, logs):
         source.unlink()
         run.cli("missing-source", ["dag", reference["recipe"]], success=False, contains="t1w")
         source.touch()
-        dag = json.loads(run.cli("valid-graph", ["dag", reference["recipe"], "--json"]))
+        dag = json.loads(run.cli("valid-graph", ["dag", reference["recipe"]]))
         validate(dag, reference["expect"])
         concepts("mrtrix3_act", dag)
         pipeline.write_text(original.replace("-fslgrad {bvec} {bval}", "-fslgrad {bval} {bvec}"))
-        changed = json.loads(run.cli("wrong-binding", ["dag", reference["recipe"], "--json"]))
+        changed = json.loads(run.cli("wrong-binding", ["dag", reference["recipe"]]))
         caught(lambda: concepts("mrtrix3_act", changed), "wrong gradient binding")
         broken = copy.deepcopy(dag)
         job = next(j for j in broken["jobs"] if j["depends_on"])

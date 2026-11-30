@@ -234,6 +234,8 @@ class Review:
     applied: tuple[AppliedVerdict, ...] = ()
     dimensions: tuple[str, ...] = ()
     generated: bool = False
+    judged: tuple[str, ...] = ()
+    flag: bool = False
 
 
 @dataclass(frozen=True)

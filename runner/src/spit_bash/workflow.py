@@ -4,27 +4,28 @@ import asyncio
 import contextlib
 import signal
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import confirm, runs, tools
-from .cause import Why
+from .execute.job import prune_emptied
 from .execute.options import Options
 from .execute.scheduler import Result, execute
 from .leftovers import Leftover, leftovers, lines as leftover_lines, remove as remove_leftovers
-from .model import Dag, DagError, Layout
+from .model import Admission, Dag, DagError, Layout
 from .plan import Decision, Status, explained, plan, writes
-from .report import run_text
+from .report import run_json, run_text
 from .report.causes import decided
 from .report.changes import change_lines, save_sources, saved_sources
 from .report.explain import explain
 from .report.plan_json import document
-from .report.plan_text import listing, move_hint, nothing_run
+from .report.plan_text import listing, move_hint, nothing_run, waiting_moves
 from .report.reviews import review_json, review_lines, review_reports
 from .report.summary import Summary, left_out
 from .reuse.evidence import Compare
 from .reuse.relabel import relabel
-from .review_sheets import prepare_sheets
+from .review_sheets import Prepared, move_evidence, prepare_sheets
 from .schedule import over_memory
 from .selection import ForceSelection, Selection
 from .slurm import calllog, site
@@ -66,6 +67,10 @@ class RunCommand:
     remove_leftovers: bool
     confirm_replacements: bool
     ask_over: float
+    refresh: Callable[[], Dag] | None = None
+    quiet: bool = False
+    json: bool = False
+    moves_only: bool = False
 
 
 PlanningCommand = PlanCommand | ExplainCommand | RunCommand
@@ -89,8 +94,10 @@ def plan_or_run(
     if pending_screens and running:
         if slurm:
             raise DagError("screen verdicts during a run require --executor local")
-        if settings.move_files:
-            raise DagError("--move-files requires a plan with settled gate membership")
+        if isinstance(command, RunCommand) and command.moves_only:
+            raise DagError("`move` waits for screen verdicts: run the screens first, then move")
+        command = replace(command, planning=replace(settings, move_files=False))
+        settings = command.planning
     controller: Controller | None = None
     start: Start | None = None
     call_log_scope = contextlib.ExitStack()
@@ -156,17 +163,7 @@ def _prepare_plan(
             state.assume(handed)
     claimed_dag = everything if settings.no_upstream else None
     decisions = plan(dag, state, forced, compare, settings.move_files and forced is False, claimed_dag=claimed_dag)
-    movable = 0
-    if (
-        not settings.move_files
-        and forced is False
-        and any(
-            decision.status is Status.RUN and decision.cause.why is Why.OUTPUT_MISSING and decision.cause.paths
-            for decision in decisions
-        )
-    ):
-        moved = plan(dag, state, forced, compare, True, claimed_dag=claimed_dag)
-        movable = sum(decision.status is Status.PLACE for decision in moved)
+    movable = 0 if isinstance(command, RunCommand) else sum(d.status is Status.PLACE for d in decisions)
     if isinstance(command, RunCommand):
         run = command.options.run
         bypass = command.bypass_verdicts
@@ -185,16 +182,25 @@ def _prepare_plan(
     if isinstance(command, PlanCommand) and command.json:
         print(document(dag, decisions, review_json(everything, decisions)))
     else:
+        report = sys.stdout if isinstance(command, PlanCommand) else sys.stderr
         for line in change_lines(everything, decisions, state.jobs, saved_sources(layout.sources)):
-            print(line)
+            print(line, file=report)
         for line in listing(dag, decisions, command.verbose):
-            print(line)
+            print(line, file=report)
         if isinstance(command, PlanCommand):
-            for line in review_lines(review_reports(everything, decisions)):
+            for line in review_lines(review_reports(everything, decisions), verbose=command.verbose):
                 print(line)
     if movable:
         print(move_hint(movable), file=sys.stderr)
-    found = () if everything.left_out else leftovers(everything, state.jobs)
+    judged = {path for review in everything.reviews for path in review.judged}
+    remade = sum(
+        decision.status in (Status.RUN, Status.MAYBE) and not judged.isdisjoint(decision.job.output_paths)
+        for decision in decisions
+    )
+    if remade:
+        print(run_text.remade_note(remade), file=sys.stderr)
+    rerunning = frozenset(decision.job.work.key for decision in decisions if decision.status is Status.RUN)
+    found = () if everything.left_out else leftovers(everything, state.jobs, rerunning)
     if isinstance(command, PlanCommand):
         for line in leftover_lines(found, command.verbose, False):
             print(line, file=sys.stderr)
@@ -219,6 +225,13 @@ def _run_plan(
     run = options.run
     slurm = controller is not None and command.planning.slurm
     removing = command.remove_leftovers
+    placing = tuple(decision for decision in decisions if decision.status is Status.PLACE)
+    if command.moves_only:
+        return _move(command, dag, everything, state, layout, decisions, placing)
+    if placing:
+        print(waiting_moves(len(placing)), file=sys.stderr)
+        runs.finish(run, runs.Ending.BLOCKED, {})
+        return 1
     if blocked and not command.partial:
         print(nothing_run(decisions), file=sys.stderr)
         runs.finish(run, runs.Ending.BLOCKED, {})
@@ -272,7 +285,7 @@ def _run_plan(
                 decisions,
                 state,
                 options,
-                run_text.printer(dag),
+                run_text.printer(dag, command.quiet),
                 decided,
                 make_executor,
                 force=command.planning.forced,
@@ -296,6 +309,50 @@ def _run_plan(
     return 1 if failed or blocked else 0
 
 
+def _move(
+    command: RunCommand,
+    dag: Dag,
+    everything: Dag,
+    state: Store,
+    layout: Layout,
+    decisions: tuple[Decision, ...],
+    placing: tuple[Decision, ...],
+) -> int:
+    run = command.options.run
+    left = sum(decision.status in (Status.RUN, Status.MAYBE, Status.CHECK) for decision in decisions)
+    if placing:
+        try:
+            results = asyncio.run(
+                execute(dag, placing, state, command.options, run_text.printer(dag, command.quiet), decided)
+            )
+        except (asyncio.CancelledError, KeyboardInterrupt):
+            print("stopped; the moves made so far are recorded", file=sys.stderr)
+            runs.finish(run, runs.Ending.INTERRUPTED, {})
+            return 128 + signal.SIGINT
+        failed = [result for result in results if result.failure is not None]
+        stuck = {result.job.id for result in failed}
+        moves = [
+            (old, new)
+            for decision in placing
+            if decision.placement is not None and decision.job.id not in stuck
+            for old, new in decision.placement.moves
+        ]
+        prune_emptied(dag, (old for old, _ in moves))
+        sheets = {review.file for review in everything.reviews if review.file is not None and review.generated}
+        if moves:
+            print(run_text.moved_note(), file=sys.stderr)
+        renamed = move_evidence(sheets, {str(dag.path(old)): str(dag.path(new)) for old, new in moves})
+        if renamed:
+            print(run_text.evidence_note(renamed), file=sys.stderr)
+    else:
+        failed = []
+    if command.refresh is not None:
+        command.refresh()
+    print(run_text.move_summary(len(placing) - len(failed), len(failed), left))
+    runs.finish(run, runs.Ending.FINISHED, {"moved": len(placing) - len(failed), "failed": len(failed)})
+    return 1 if failed else 0
+
+
 def _finish_run(
     command: RunCommand,
     dag: Dag,
@@ -312,25 +369,54 @@ def _finish_run(
     run_text.report_failures(dag, summary, command.verbose)
     if summary.placed:
         print(run_text.moved_note(), file=sys.stderr)
+        prune_emptied(
+            dag,
+            (
+                old
+                for decision in decisions
+                if decision.status is Status.PLACE and decision.placement is not None
+                for old, _ in decision.placement.moves
+            ),
+        )
     for note in run_text.varied_notes(results):
         print(note, file=sys.stderr)
     for line in run_text.replaced_lines(run):
         print(line, file=sys.stderr)
+    after = command.refresh() if command.refresh is not None else everything
+    gated = {job.id for job in after.gated}
     gates = {
-        status.value: sum(result.settled is status for result in results)
-        + sum(job.status.name.lower() == status.value for job in everything.gated)
+        status.value: sum(result.settled is status and result.job.id not in gated for result in results)
+        + sum(job.status.name.lower() == status.value for job in after.gated)
         for status in (Status.HELD, Status.REJECTED)
     }
-    print(run_text.summary_line(summary, gates[Status.HELD.value], gates[Status.REJECTED.value]), file=sys.stderr)
-    reviews = review_reports(everything, decisions, results)
+    rejected_paths = {target.path for review in after.reviews for target in review.targets if target.rejected}
+    outcome = {result.job.id: result.settled for result in results}
+    current_rejected = sum(
+        (outcome.get(decision.job.id) or decision.status) is Status.SKIP
+        and not rejected_paths.isdisjoint(decision.job.output_paths)
+        for decision in decisions
+    )
+    held, rejected = gates[Status.HELD.value], gates[Status.REJECTED.value]
+    line = run_text.summary_line(summary, held, rejected, current_rejected)
+    if command.json:
+        print(line, file=sys.stderr)
+        print(run_json.document(decisions, results, summary, after, held, rejected))
+    else:
+        print(line)
+    released = {job.id for job in everything.gated if job.status is Admission.HELD} - gated
+    if released:
+        print(run_text.released_note(len(released)), file=sys.stderr)
+    reviews = review_reports(after, decisions, results)
     failed = bool(summary.failed or summary.not_run)
     try:
-        created = prepare_sheets(everything, reviews, decisions)
+        prepared = prepare_sheets(after, reviews, decisions, layout.folder)
     except DagError as exc:
         print(f"error: {exc}", file=sys.stderr)
         failed = True
-        created = set()
-    for line in review_lines(reviews, after_run=True, created=created):
+        prepared = Prepared(set(), {})
+    for line in review_lines(
+        reviews, after_run=True, created=prepared.created, added=prepared.added, verbose=command.verbose
+    ):
         print(line, file=sys.stderr)
     if command.planning.slurm and controller is not None:
         for line in controller.short_lines(results, state.jobs, run.name):

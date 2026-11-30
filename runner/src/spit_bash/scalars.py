@@ -27,11 +27,11 @@ class Read:
 
     def __str__(self) -> str:
         bounds = "".join(
-            f", {key}={_bound(value)}"
+            f", {key}: {_bound(value)}"
             for key, value in (("min", self.least), ("max", self.greatest))
             if value is not None
         )
-        return f"@scalar({self.path}{bounds})"
+        return f"SCALAR({self.path}{bounds})"
 
     def fault(self, text: str) -> str | None:
         if not NUMBER.fullmatch(text):

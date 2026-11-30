@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import csv
 from collections import defaultdict
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 
-from . import review_evidence, schema
+from . import identities, review_evidence, schema
+from .files import content_hash
 from .model import Admission, AppliedVerdict, Dag, DagError, Review, Target
+from .review_record import Record, Recorded
 
 ARTIFACT_COLUMN = "@artifact"
 EVIDENCE_COLUMN = "@evidence"
@@ -32,12 +35,11 @@ class Sheet:
     found: bool
     groups: dict[tuple[str, ...], dict[tuple[str, ...], list[Row]]]
     generated: bool = False
-    revisions: dict[str, Row | None] | None = None
+    revisions: dict[str, list[Row]] | None = None
 
     def matching(self, entities: dict[str, str], artifact: str) -> list[Row]:
         if self.revisions is not None:
-            row = self.revisions.get(artifact)
-            return [] if row is None else [row]
+            return self.revisions.get(artifact, [])
         return sorted(
             (
                 row
@@ -49,21 +51,30 @@ class Sheet:
             key=lambda row: row.line,
         )
 
+    def verdict_for(self, artifact: str, accepted: tuple[str, ...]) -> Row | None:
+        rows = [] if self.revisions is None else self.revisions.get(artifact, [])
+        return next((row for row in reversed(rows) if row.revision in accepted), None)
 
-def _read(path: Path, dimensions: list[str]) -> Sheet:
+
+def _read(path: Path, dimensions: list[str], recorded: dict[str, Recorded], flag: bool = False) -> Sheet:
     groups: dict[tuple[str, ...], dict[tuple[str, ...], list[Row]]] = {}
     line = 1
     try:
         with path.open(encoding="utf-8-sig", newline="") as source:
             reader = csv.reader(source, strict=True)
             header = [cell.strip() for cell in next(reader, [])]
-            if "verdict" not in header or len(set(header)) != len(header):
+            if len(set(header)) != len(header):
+                raise ValueError("expected a header row with distinct columns")
+            if flag and "verdict" in header:
+                raise ValueError("a flag sheet lists what fails, so it has no `verdict` column")
+            if not flag and "verdict" not in header:
                 raise ValueError("expected a header row with distinct columns including `verdict`")
-            generated = ARTIFACT_COLUMN in header and EVIDENCE_COLUMN in header
-            revisioned = generated and REVISION_COLUMN in header
-            revisions: dict[str, Row | None] = {}
+            generated = not flag and ARTIFACT_COLUMN in header and EVIDENCE_COLUMN in header
+            revisioned = generated
+            in_sheet = generated and REVISION_COLUMN in header
+            ordered: dict[str, list[Row | None]] = {}
             metadata: tuple[str, ...] = (ARTIFACT_COLUMN, EVIDENCE_COLUMN) if generated else ()
-            if revisioned:
+            if in_sheet:
                 metadata += (REVISION_COLUMN,)
             for column in header:
                 if column not in ("verdict", "reason", *metadata) and column not in dimensions:
@@ -78,16 +89,22 @@ def _read(path: Path, dimensions: list[str]) -> Sheet:
                 if len(cells) != len(header):
                     raise ValueError(f"expected {len(header)} cells, found {len(cells)}")
                 fields = dict(zip(header, (cell.strip() for cell in cells)))
-                word = fields.pop("verdict")
+                word = Verdict.FAIL.value if flag else fields.pop("verdict")
                 if revisioned:
                     identity = fields[ARTIFACT_COLUMN]
-                    revision = fields[REVISION_COLUMN]
-                    if not identity or not revision:
-                        raise ValueError("a review row must name an artifact and its revision")
+                    revision = fields[REVISION_COLUMN] if in_sheet else None
+                    if not identity or (in_sheet and not revision):
+                        raise ValueError(
+                            "a review row must name an artifact and its revision"
+                            if in_sheet
+                            else f"a review row must name an artifact in `{ARTIFACT_COLUMN}`"
+                        )
                     if word and word not in ("pass", "fail"):
                         raise ValueError(f"verdict `{word}` must be `pass` or `fail`")
                     reason = " ".join(fields.get("reason", "").split()) or None
-                    revisions[identity] = Row(line, Verdict(word), reason, revision) if word else None
+                    ordered.setdefault(identity, []).append(
+                        Row(line, Verdict(word), reason, revision) if word else None
+                    )
                     continue
                 if not word:
                     continue
@@ -112,6 +129,19 @@ def _read(path: Path, dimensions: list[str]) -> Sheet:
     except (OSError, ValueError, csv.Error) as exc:
         raise DagError(f"review file {path} line {line}: {exc}") from exc
     _check_conflicts(path, groups)
+    revisions: dict[str, list[Row]] = {}
+    for identity, rows in ordered.items():
+        entry = recorded.get(identity)
+        bound: tuple[str | None, ...] = (
+            tuple(row.revision if row is not None else None for row in rows)
+            if in_sheet
+            else entry.revisions
+            if entry is not None and len(entry.revisions) == len(rows)
+            else (None,) * len(rows)
+        )
+        revisions[identity] = [
+            replace(row, revision=revision or None) for row, revision in zip(rows, bound) if row is not None
+        ]
     return Sheet(True, groups, generated, revisions if revisioned else None)
 
 
@@ -163,7 +193,13 @@ def _identity(artifact: schema.Artifact) -> str:
 
 
 def read_reviews(
-    document: schema.SpitDag, screened: set[Scope], producers: Producers, paths: Dag, stale_makers: frozenset[int]
+    document: schema.SpitDag,
+    screened: set[Scope],
+    producers: Producers,
+    paths: Dag,
+    stale_makers: frozenset[int],
+    record: Record | None = None,
+    moved: Mapping[str, str] | None = None,
 ) -> ReviewDecisions:
     scopes: dict[Scope, Admission] = {}
     reports: list[Review] = []
@@ -179,7 +215,9 @@ def read_reviews(
     evidence = review_evidence.bind(document, producers, artifacts)
     select_pending = bool(evidence)
     needs: dict[int, set[int]] = defaultdict(set)
-    hashes: dict[str, str | None] = {}
+    hashes: dict[str, str | None] = {
+        new: content_hash(str(paths.path(old)), new in paths.folders) for new, old in (moved or {}).items()
+    }
     review_makers: set[int] = set()
     dimensions_by_file: dict[Path, set[str]] = {}
     for review in document.reviews:
@@ -193,20 +231,24 @@ def read_reviews(
         path = None if review.file is None else Path(review.file).resolve()
         if path is not None and path not in sheets:
             dimensions = sorted(dimensions_by_file[path])
-            sheets[path] = (dimensions, _read(path, dimensions))
+            sheets[path] = (
+                dimensions,
+                _read(path, dimensions, (record or {}).get(str(path), {}), review.kind == "flag"),
+            )
         sheet = Sheet(False, {}) if path is None else sheets[path][1]
         unmatched = {row.line for group in sheet.groups.values() for rows in group.values() for row in rows}
         if sheet.revisions is not None:
-            unmatched.update(row.line for row in sheet.revisions.values() if row is not None)
+            unmatched.update(row.line for rows in sheet.revisions.values() for row in rows)
         count = len(unmatched)
         targets = []
         applied = []
+        judged: list[str] = []
         for target in review.targets:
             artifact = target.artifact
             identity = _identity(artifact)
             port = None
             if target.input is None:
-                select_pending |= review.name == artifact.product
+                select_pending = True
                 if artifacts.get(artifact.path, artifact) != artifact:
                     raise DagError(f"review {review.name} target disagrees with artifact {artifact.path}")
                 scope = Scope(artifact.path)
@@ -220,22 +262,26 @@ def read_reviews(
                 scope = Scope(artifact.path, job.id, use.port)
             rows = sheet.matching(artifact.entities, identity)
             unmatched.difference_update(row.line for row in rows)
-            row = rows[0] if rows else None
             bound = None if target.evidence is None else evidence[(review.name, artifact.path)]
             evidence_paths = tuple(item.path for item in target.evidence_artifacts)
-            revisioned = (not sheet.found or sheet.revisions is not None) and path is not None
+            revisioned = review.kind != "flag" and (not sheet.found or sheet.revisions is not None) and path is not None
             makers = set(bound.makers if bound is not None else ())
             if (maker := producers.paths.get(artifact.path)) is not None:
                 makers.add(maker)
             stale = stale_makers.intersection(makers) if revisioned else frozenset()
-            if row is not None and revisioned:
-                current = None if stale else review_evidence.revision(paths, (artifact.path, *evidence_paths), hashes)
-                if current != row.revision:
-                    row = None
-                else:
-                    review_makers.update(makers)
+            row = None
+            if rows and revisioned:
+                on_disk = review_evidence.revisions(paths, (artifact.path, *evidence_paths), hashes)
+                found = None if on_disk is None else sheet.verdict_for(identity, on_disk)
+                if found is not None:
+                    judged.append(artifact.path)
+                    if not stale:
+                        row = found
+                        review_makers.update(makers)
+            elif rows:
+                row = rows[0]
             admission = (
-                (Admission.OPEN if bound is None and scope in screened else Admission.HELD)
+                (Admission.OPEN if review.kind == "flag" or (bound is None and scope in screened) else Admission.HELD)
                 if row is None
                 else (Admission.OPEN if row.verdict is Verdict.PASS else Admission.REJECTED)
             )
@@ -280,6 +326,8 @@ def read_reviews(
                 tuple(applied),
                 () if path is None else tuple(sheets[path][0]),
                 sheet.generated,
+                tuple(judged),
+                review.kind == "flag",
             )
         )
     return ReviewDecisions(scopes, tuple(reports), overrides, dict(needs), select_pending, frozenset(review_makers))
@@ -376,16 +424,27 @@ def producers_of(jobs: list[schema.SpitJob]) -> Producers:
     return Producers(producers, ids)
 
 
+Cause = tuple[str, str]
+
+
 def effective(
-    document: schema.SpitDag, scopes: dict[Scope, Admission], producers: Producers, before: set[int], after: set[int]
+    document: schema.SpitDag,
+    scopes: dict[Scope, Admission],
+    producers: Producers,
+    before: set[int],
+    after: set[int],
+    reasons: Mapping[str, Cause] | None = None,
 ) -> Effective:
     excluded: dict[int, Admission] = {}
+    causes: dict[int, Cause] = {}
     affected: set[int] = set()
     unsettled: set[int] = set()
     jobs = []
     for job in document.jobs:
         pending = job.id in before or not unsettled.isdisjoint(job.depends_on)
-        selected = select_job(job, scopes, excluded, producers, include_held=pending)
+        selected = select_job(
+            job, scopes, excluded, producers, include_held=pending, reasons=reasons or {}, causes=causes
+        )
         if isinstance(selected, Admission):
             excluded[job.id] = selected
         else:
@@ -394,7 +453,36 @@ def effective(
                 affected.add(job.id)
             if pending or job.id in after:
                 unsettled.add(job.id)
+    jobs = identities.fill(
+        document,
+        jobs,
+        lambda path: scopes.get(Scope(path)) is Admission.REJECTED,
+        producers.paths.get,
+        excluded,
+        causes,
+        reasons or {},
+    )
     return Effective(document.model_copy(update={"jobs": jobs}), tuple(excluded.items()), frozenset(affected))
+
+
+def _made(job: schema.SpitJob) -> str:
+    return next((artifact.product for artifact in job.outputs.values()), job.operation)
+
+
+def _cause(
+    artifact: schema.Artifact,
+    paths: Iterable[str | None],
+    required: set[int],
+    reasons: Mapping[str, Cause],
+    causes: Mapping[int, Cause],
+) -> Cause:
+    for path in (artifact.path, *paths):
+        if path is not None and path in reasons:
+            return reasons[path]
+    for dep in sorted(required):
+        if dep in causes:
+            return causes[dep]
+    return ("rejected", artifact.product)
 
 
 def select_job(
@@ -404,9 +492,11 @@ def select_job(
     makers: Producers,
     *,
     include_held: bool = False,
+    reasons: Mapping[str, Cause] | None = None,
+    causes: dict[int, Cause] | None = None,
 ) -> schema.SpitJob | Admission:
     producers = makers.paths
-    if job.collection is None and not scopes and not excluded:
+    if job.collection is None and not scopes and not excluded and not job.identities:
         return job
     collection = job.collection
     ports = tuple(job.inputs.values())
@@ -418,6 +508,8 @@ def select_job(
     members: dict[int, list[tuple[str, ...]]] = {}
     available: dict[int, set[int]] = defaultdict(set)
     input_producers = set()
+    first: Cause | None = None
+    lost: list[str] = []
     for port, artifacts in enumerate(ports):
         keys = []
         for offset, artifact in enumerate(artifacts):
@@ -437,6 +529,8 @@ def select_job(
             )
             if collection is None or port not in many:
                 dependency = max(dependency, status)
+                if status is Admission.REJECTED and first is None:
+                    first = _cause(artifact, paths, required, reasons or {}, causes or {})
             else:
                 try:
                     key = tuple(artifact.entities[name] for name in collection.varied)
@@ -444,10 +538,26 @@ def select_job(
                     raise DagError(f"job {job.id} has a member missing dimension {exc}") from exc
                 keys.append(key)
                 pairs[key] = max(pairs[key], status)
+                if status is Admission.REJECTED:
+                    lost.append(_cause(artifact, paths, required, reasons or {}, causes or {})[0])
                 if include_held and required.isdisjoint(excluded):
                     available[port].add(offset)
         if port in many:
             members[port] = keys
+    roster: set[int] = set()
+    for port_of_identities in job.identities.values():
+        for artifact in port_of_identities.members:
+            paths = makers.paths_of(artifact)
+            required = {producers[path] for path in paths if path in producers}
+            roster.update(required)
+            status = max(
+                scopes.get(Scope(artifact.path), Admission.OPEN),
+                *(scopes.get(Scope(path), Admission.OPEN) for path in paths if path is not None),
+                *(excluded.get(dep, Admission.OPEN) for dep in required),
+            )
+            if status is Admission.HELD and not include_held:
+                dependency = max(dependency, Admission.HELD)
+    input_producers |= roster
     if input_producers != set(job.depends_on):
         raise DagError(f"job {job.id} dependencies do not match its input producers")
     if collection is not None:
@@ -459,6 +569,12 @@ def select_job(
         possible = sum(status is not Admission.REJECTED for status in pairs.values())
         if possible < collection.minimum:
             dependency = Admission.REJECTED
+            why = "; ".join(dict.fromkeys(lost))
+            first = (
+                f"{len(pairs) - possible} of {len(pairs)} members dropped; {collection.minimum} needed"
+                + (f" ({why})" if why else ""),
+                _made(job),
+            )
         elif not include_held and any(status is Admission.HELD for status in pairs.values()):
             dependency = max(dependency, Admission.HELD)
     keep = {
@@ -474,6 +590,8 @@ def select_job(
     commands = [run.model_copy(update={"command": _command(job, run.command, keep)}) for run in job.commands]
     verify = [_command(job, command, keep) for command in job.verify]
     if dependency is not Admission.OPEN:
+        if dependency is Admission.REJECTED and causes is not None:
+            causes[job.id] = first or ("an input was rejected", _made(job))
         return dependency
     inputs = {
         name: (
@@ -497,7 +615,10 @@ def select_job(
                 for gap in job.missing
                 if gap.member is None or pairs.get(tuple(gap.member)) is not Admission.REJECTED
             ],
-            "depends_on": sorted({producers[path] for path in paths if path in producers}),
+            "depends_on": sorted(
+                {producers[path] for path in paths if path in producers}
+                | {dep for dep in roster if dep not in excluded}
+            ),
             "commands": commands,
             "verify": verify,
             "checks": checks,

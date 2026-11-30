@@ -30,7 +30,7 @@ A `require` condition did not hold for a remaining group. Inspect its source fil
 
 ### Fewer jobs than expected
 
-Count the dimensions remaining after `vary`, the dimensions added by `each`, and values retained by `where`. Check recipe rules before changing the operation. Inspect the saved DAG's `jobs` and `removed` fields as described in [Plans](plans.md).
+Count the dimensions remaining after `vary`, the dimensions added by `each`, and values retained by `where`. Check recipe rules before changing the operation. Inspect the saved DAG's `jobs` and `removed` fields as described in [The DAG](plans.md).
 
 ### The order of dimensions is not set
 
@@ -64,7 +64,7 @@ Paths are relative to the file declaring them. Resolve `root` from the recipe's 
 
 ### Nothing was run
 
-Read `plan --verbose`: jobs may be current, blocked, held for review or excluded by verdicts. Regenerate the DAG after changing source discovery. A saved plan does not add newly arrived files automatically.
+Read `plan --verbose`: jobs may be current, blocked, held for review or excluded by verdicts. Regenerate the DAG after changing source discovery. A saved DAG does not add newly arrived files automatically.
 
 ### A job failed
 
@@ -76,16 +76,16 @@ Set the operation's `memory` request to reflect the program's needs and give the
 
 ### Everything reruns
 
-Use `explain ID` to identify what changed: input bytes, command, tool identity, output contents or work shape. Keep one state directory for each output root. Do not delete the record between invocations if you want reuse.
+Use `explain` to identify what changed: input bytes, command, tool identity, output contents or work shape. Keep one state directory for each output root. Do not delete the record between invocations if you want reuse.
 
 ### Nothing reruns after an edit
 
 Regenerate the DAG if definitions or discovered inputs changed. Pass important scripts as declared source inputs. If a program preserves size and timestamps when changing file contents, use `--compare full`.
 
-### The runner rejects a plan
+### The runner rejects a DAG
 
-Install the compiler and runner from the same release and regenerate the DAG. Do not edit a saved plan's version number to bypass its format check.
+Install the compiler and runner from the same release and regenerate the DAG. Do not edit a saved DAG's version number to bypass its format check.
 
 ### Where to look next
 
-[Plans](plans.md) covers compilation and inspection; [Runs](runs.md) covers execution, logs and reuse. The [weather references](weather.md) provide complete working pipelines.
+[The DAG](plans.md) covers compilation and inspection; [Runs](runs.md) covers execution, logs and reuse. The [weather references](weather.md) provide complete working pipelines.

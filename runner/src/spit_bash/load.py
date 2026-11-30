@@ -7,11 +7,11 @@ import os
 from dataclasses import replace
 from itertools import chain
 from pathlib import Path, PurePosixPath
-from typing import Iterable, Iterator, TextIO
+from typing import Iterable, Iterator, Mapping, TextIO
 
 from pydantic import ValidationError
 
-from . import calculation, gates, lists, scalars, schema, tools
+from . import calculation, gates, lists, review_record, scalars, schema, tools
 from .model import Artifact, Check, Dag, DagError, GatedJob, Job, Kind, Port, Run, Side
 from .reuse import identity
 from .screening import BoundScreen, ScreenPlan, screen_attachments
@@ -28,6 +28,7 @@ from .schema import (
     SpitDag,
     SpitJob,
     StemPart,
+    TablePart,
 )
 
 
@@ -36,7 +37,7 @@ def _here(part: HerePart, folder: str | None) -> str:
         raise DagError("a command uses the pipeline's folder, but `pipeline_folder` is null")
     inside = PurePosixPath(part.here)
     if inside.is_absolute() or ".." in inside.parts:
-        raise DagError(f"`here` names {part.here}, which is not a folder under the pipeline's")
+        raise DagError(f"`HERE()` names {part.here}, which is not a folder under the pipeline's")
     return str(PurePosixPath(folder) / inside)
 
 
@@ -54,6 +55,8 @@ def _command(command: Command, folder: str | None = None, shown: dict[str, str] 
                 parts.append(_join(part, shown))
             elif isinstance(part, ListPart):
                 parts.append(lists.ListRead(tuple(part.list)))
+            elif isinstance(part, TablePart):
+                parts.append(lists.ListRead((), tuple(tuple(row) for row in part.table)))
             elif isinstance(part, PathPart):
                 parts.append(shown.get(part.path, part.path))
             elif isinstance(part, DirPart):
@@ -345,17 +348,26 @@ def load_dag(
     *,
     bypass_verdicts: bool = False,
     stale_review_makers: frozenset[int] = frozenset(),
+    runner_folder: Path | None = None,
+    moved: Mapping[str, str] | None = None,
 ) -> Dag:
     enabled = gc.isenabled()
     gc.disable()
     try:
-        return _load(source, root_override, bypass_verdicts, stale_review_makers)
+        return _load(source, root_override, bypass_verdicts, stale_review_makers, runner_folder, moved)
     finally:
         if enabled:
             gc.enable()
 
 
-def _load(source: TextIO, root_override: str | None, bypass_verdicts: bool, stale_review_makers: frozenset[int]) -> Dag:
+def _load(
+    source: TextIO,
+    root_override: str | None,
+    bypass_verdicts: bool,
+    stale_review_makers: frozenset[int],
+    runner_folder: Path | None = None,
+    moved: Mapping[str, str] | None = None,
+) -> Dag:
     try:
         document = SpitDag.model_validate_json(source.read())
     except (ValidationError, UnicodeError) as exc:
@@ -412,14 +424,31 @@ def _load(source: TextIO, root_override: str | None, bypass_verdicts: bool, stal
     reviews = (
         gates.ReviewDecisions({}, (), {}, {})
         if bypass_verdicts or not document.reviews
-        else gates.read_reviews(document, screened, producers_of, paths, stale_review_makers)
+        else gates.read_reviews(
+            document,
+            screened,
+            producers_of,
+            paths,
+            stale_review_makers,
+            review_record.read(runner_folder or paths.layout.folder),
+            moved,
+        )
     )
     pending: dict[str, set[int]] = {"before": set(), "after": set()}
     for job_id, entries in attachments.items():
         for scope, screen, _ in entries:
             if scope not in reviews.overrides:
                 pending[screen.when].add(job_id)
-    effective = gates.effective(document, reviews.scopes, producers_of, pending["before"], pending["after"])
+    reasons = {
+        target.path: (
+            target.reason or (f"flagged in {review.name}" if review.flag else f"failed review {review.name}"),
+            target.identity.split("[", 1)[0],
+        )
+        for review in reviews.reports
+        for target in review.targets
+        if target.rejected
+    }
+    effective = gates.effective(document, reviews.scopes, producers_of, pending["before"], pending["after"], reasons)
     document = effective.document
     identities = tools.identify(document.tools, root) if document.tools else {}
     external_paths = tuple(artifact.path for artifact in document.external_inputs)

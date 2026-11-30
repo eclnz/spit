@@ -17,7 +17,8 @@ The [first run](first-run.md) is a complete runnable example. Use this page to f
 | Composite | An operation implemented by product steps |
 | Stage | A group of products and scoped defaults |
 | Recipe | Dataset paths, selection rules and environment assignments |
-| Plan / DAG | Saved potential jobs, concrete paths and dependencies |
+| DAG | Saved potential jobs, concrete paths and dependencies, in a `.spitdag` |
+| Plan | What `spit-bash plan` reports a run would do with a DAG |
 | Check | An artifact validity test whose failure fails work |
 | Screen | An automated admission verdict for downstream work |
 | Review | A human admission verdict, optionally backed by evidence |
@@ -32,7 +33,7 @@ The [first run](first-run.md) is a complete runnable example. Use this page to f
 | `.spit` | Pipeline or reusable library definitions |
 | `.spitin` | Recipe selecting a pipeline and dataset |
 | `.spitenv` | Tool identities or probes |
-| `.spitdag` | JSON plan consumed by a runner |
+| `.spitdag` | The DAG, as JSON a runner reads |
 | Review CSV | Verdicts and reasons for reviewed artifacts |
 
 ## Pipeline statements
@@ -74,9 +75,9 @@ Bare command placeholders supply paths or dimension text. Built-ins such as `VAL
 | Command | Purpose |
 | --- | --- |
 | `spit check pipeline.spit` | Check pipeline definitions |
-| `spit dag recipe.spitin -o plan.spitdag` | Discover sources and save jobs |
-| `spit-bash plan plan.spitdag --verbose` | Preview execution and reuse |
-| `spit-bash run plan.spitdag -j 4` | Execute admitted work |
-| `spit-bash explain 1 plan.spitdag` | Explain a job's decision |
+| `spit dag recipe.spitin -o dataset.spitdag` | Discover sources and save jobs |
+| `spit-bash plan dataset.spitdag --verbose` | Preview execution and reuse |
+| `spit-bash run dataset.spitdag -j 4` | Execute admitted work |
+| `spit-bash explain dataset.spitdag --job 1` | Explain a job's decision |
 
-See [Plans](plans.md) and [Runs](runs.md) for the workflow.
+See [The DAG](plans.md) and [Runs](runs.md) for the workflow.

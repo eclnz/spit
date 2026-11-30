@@ -27,9 +27,21 @@ let input context name =
   | None -> error (Problem.Input_port_unknown name)
   | Some index -> Ok (index, job.inputs.(index))
 
-let member port offset value =
+let file_port (params : param array) index =
+  let count = ref 0 in
+  Array.iteri
+    (fun i (p : param) -> if i < index && p.representation <> Identities then incr count)
+    params;
+  !count
+
+let identities context name =
+  Array.exists (fun (p : param) -> p.name = name && p.representation = Identities) context.params
+
+let identity_part name fields = Json.Object (("identities", Json.Text name) :: fields)
+
+let member params port offset value =
   let open Json in
-  Object [ ("port", Number port); ("offset", Number offset); ("member", value) ]
+  Object [ ("port", Number (file_port params port)); ("offset", Number offset); ("member", value) ]
 
 let port context name =
   let params = context.params
@@ -43,7 +55,7 @@ let port context name =
         Array.mapi
           (fun offset id ->
             let value = path_part paths id in
-            if params.(index).many then [ member index offset value ] else [ value ])
+            if params.(index).many then [ member params index offset value ] else [ value ])
           job.inputs.(index)
       in
       Ok (Array.to_list values, params.(index).many)
@@ -117,7 +129,7 @@ let dimension context name dimension =
         | None -> error (Problem.Projection_missing name)
         | Some (_, v) ->
             let value = Text (symbol_text resolved.checked.symbols v) in
-            Ok [ (if params.(index).many then member index offset value else value) ])
+            Ok [ (if params.(index).many then member context.params index offset value else value) ])
       (List.mapi (fun i id -> (i, id)) (Array.to_list ids))
   in
   Ok (values, params.(index).many)
@@ -131,7 +143,7 @@ let collection context name port separator =
     let paths =
       List (Array.to_list (Array.map (fun id -> Text paths.(Artifact_id.index id)) ids))
     in
-    let fields = [ (name, paths); ("port", Number index) ] in
+    let fields = [ (name, paths); ("port", Number (file_port params index)) ] in
     Ok
       ( [ [ Object (if name = "join" then fields @ [ ("separator", Text separator) ] else fields) ] ],
         false )
@@ -165,6 +177,26 @@ let expand context = function
   | Builtin "here" -> here context
   | Property (name, kind) -> property context name kind
   | Dimension (name, dim) -> dimension context name dim
+  | Function ("list", [ port ]) when identities context port ->
+      Ok ([ [ identity_part port [ ("list", Json.Bool true) ] ] ], false)
+  | Function ("join_values", [ port; dim; separator ]) when identities context port ->
+      Ok
+        ( [
+            [
+              identity_part port
+                [
+                  ("join", Json.Object [ ("dim", Json.Text dim) ]);
+                  ("separator", Json.Text separator);
+                ];
+            ];
+          ],
+          false )
+  | Function ("join_field", [ port; field; separator ]) ->
+      Ok
+        ( [
+            [ identity_part port [ ("join", Json.Text field); ("separator", Json.Text separator) ] ];
+          ],
+          false )
   | Function ("list", [ port ]) -> collection context "list" port ","
   | Function ("join", [ port; separator ]) -> collection context "join" port separator
   | Function ("join_values", [ port; dim; separator ]) ->
@@ -187,7 +219,7 @@ let expand context = function
               [
                 ("join_values", Json.List values);
                 ("separator", Json.Text separator);
-                ("port", Json.Number index);
+                ("port", Json.Number (file_port context.params index));
               ];
           ];
         ],

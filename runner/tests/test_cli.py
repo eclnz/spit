@@ -100,28 +100,82 @@ class CliTests(unittest.TestCase):
             with self.subTest(argv=argv), self.assertRaises(SystemExit):
                 call(argv[0], self.write(), *argv[1:])
 
+    def usage_error(self, *argv):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as exited:
+            main(list(argv))
+        self.assertEqual(exited.exception.code, 2)
+        return err.getvalue()
+
+    def test_a_usage_error_shows_the_commands_own_usage_and_the_nearest_option(self):
+        dag = self.write()
+        err = self.usage_error("plan", dag, "--verbse")
+        self.assertTrue(err.startswith("usage: spit-bash plan "), err)
+        self.assertIn("spit-bash plan: error: unrecognized argument `--verbse`; did you mean `--verbose`?", err)
+        err = self.usage_error("run", dag, "--dry-run")
+        self.assertIn("`--dry-run`; `spit-bash plan` shows what `run` would do", err)
+        err = self.usage_error("run", dag, "-j", "0")
+        self.assertTrue(err.startswith("usage: spit-bash run "), err)
+        self.assertIn("-j/--cores must be at least 1", err)
+        self.assertIn("unrecognized argument `--partial`", self.usage_error("plan", dag, "--partial"))
+
+    def test_the_help_leaves_out_the_commands_for_slurm_alone(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            main(["--help"])
+        self.assertIn("COMMAND", out.getvalue())
+        self.assertIn("check-site", out.getvalue())
+        self.assertNotRegex(out.getvalue(), r"\b(job|probe)\b.*for Slurm")
+
+    def test_a_missing_file_is_named_without_a_python_error_number(self):
+        code, _, err = call("plan", str(self.root / "absent.spitdag"))
+        self.assertEqual(code, 2)
+        self.assertEqual(err, f"error: {self.root / 'absent.spitdag'}: No such file or directory\n")
+
+    def test_explain_chooses_its_job_as_the_other_commands_do(self):
+        dag = self.write()
+        code, out, err = call("explain", dag, "--product", "final.txt")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Job 2: op2", out)
+        code, _, err = call("explain", dag)
+        self.assertEqual(code, 2)
+        self.assertIn("name the job to explain with --job ID", err)
+        code, out, err = call("explain", dag, "--job", "1")
+        self.assertEqual(code, 0, err)
+
+    def test_run_json_gives_the_counts_and_each_jobs_outcome_on_stdout(self):
+        code, out, err = call("run", self.write(), "--json")
+        self.assertEqual(code, 0, err)
+        result = json.loads(out)
+        self.assertEqual(result["summary"]["done"], 2)
+        self.assertEqual([(job["id"], job["outcome"]) for job in result["jobs"]], [(1, "done"), (2, "done")])
+        self.assertTrue(all(job["log"] for job in result["jobs"]))
+        self.assertIn("2 done, 0 checked, 0 failed, 0 current, 0 blocked", err)
+        code, out, _ = call("run", self.write(), "--json")
+        self.assertEqual([job["outcome"] for job in json.loads(out)["jobs"]], ["current", "current"])
+
     def test_plan_then_run_then_plan(self):
         code, out, _ = call("plan", self.write(), "--verbose")
         self.assertEqual(code, 0)
         self.assertIn("[1] ready   op1: output missing", out)
         code, out, err = call("run", str(self.dag))
         self.assertEqual(code, 0, err)
-        self.assertIn("2 done, 0 checked, 0 failed, 0 current, 0 blocked", err)
+        self.assertIn("2 done, 0 checked, 0 failed, 0 current, 0 blocked", out)
         self.assertEqual((self.root / "final.txt").read_text(), "HELLO!")
         self.assertEqual(call("plan", str(self.dag))[1], "all 2 jobs are current\n")
 
     def test_run_counts_current_jobs_and_lists_them_only_when_asked(self):
         call("run", self.write())
-        code, out, _ = call("run", str(self.dag))
+        code, _, out = call("run", str(self.dag))
         self.assertEqual(code, 0)
         self.assertEqual(out.splitlines()[0], "all 2 jobs are current")
         self.assertNotIn("op1", out)
-        _, out, _ = call("run", str(self.dag), "--verbose")
+        _, _, out = call("run", str(self.dag), "--verbose")
         self.assertIn("[1] current op1", out)
         self.assertIn("[2] current op2", out)
 
     def test_run_counts_the_jobs_that_will_do_something_and_lists_them_only_when_asked(self):
-        code, out, _ = call("run", self.write())
+        code, _, out = call("run", self.write())
         self.assertEqual(out.splitlines()[0], "1 job can start, 1 job will wait for it")
         self.assertNotIn("output missing", out)
 
@@ -179,7 +233,7 @@ class CliTests(unittest.TestCase):
         report["commands"][0]["command"][-1] = [{"path": "new.txt"}]
         self.data["jobs"].append(job_entry(3, ["source.txt"], "final.txt", UPPER))
         self.data["jobs"][-1]["outputs"]["output"]["product"] = "other"
-        args = (self.write(), "--product", "final.txt", "--no-upstream", "--move-files")
+        args = (self.write(), "--product", "final.txt", "--no-upstream")
         code, out, err = call("plan", *args, "--json")
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out)["jobs"][0]["status"], "run")
@@ -217,9 +271,9 @@ class CliTests(unittest.TestCase):
 
     def test_a_partial_run_that_rewrites_the_same_bytes_leaves_nothing_out_of_date(self):
         call("run", self.write())
-        code, _, err = call("run", str(self.dag), "--product", "work/upper.txt", "--force")
+        code, out, err = call("run", str(self.dag), "--product", "work/upper.txt", "--force")
         self.assertEqual(code, 0, err)
-        self.assertIn("1 done", err)
+        self.assertIn("1 done", out)
         self.assertIn("1 output was rewritten with the same content; nothing outside the selection needs to run", err)
         self.assertNotIn("out of date", err)
         self.assertEqual(call("plan", str(self.dag))[1], "all 2 jobs are current\n")
@@ -243,9 +297,9 @@ class CliTests(unittest.TestCase):
         self.data["jobs"].append(job_entry(3, ["missing.txt"], "other.txt", UPPER))
         code, out, err = call("run", self.write(), "--partial")
         self.assertEqual(code, 1)
-        self.assertIn("blocked: op3: missing external input: missing.txt", out)
+        self.assertIn("blocked: op3: missing external input: missing.txt", err)
         self.assertEqual((self.root / "final.txt").read_text(), "HELLO!")
-        self.assertIn("2 done, 0 checked, 0 failed, 0 current, 1 blocked", err)
+        self.assertIn("2 done, 0 checked, 0 failed, 0 current, 1 blocked", out)
 
     def test_failure_prints_the_end_of_the_log(self):
         self.data["jobs"][0]["commands"][0]["command"][2] = ["import sys; print('something broke'); sys.exit(4)"]
@@ -277,14 +331,33 @@ class CliTests(unittest.TestCase):
             },
         )
 
+    def test_the_command_list_gives_each_command_one_line(self):
+        from spit_bash.cli import SUMMARY
+
+        for action, summary in SUMMARY.items():
+            with self.subTest(action=action.value):
+                self.assertLessEqual(len(summary), 56)
+                self.assertNotIn("\n", summary)
+
     def test_adopt(self):
         (self.root / "work").mkdir()
         (self.root / "work/upper.txt").write_text("HELLO")
         (self.root / "final.txt").write_text("HELLO!")
         code, out, _ = call("adopt", self.write())
         self.assertEqual(code, 0)
-        self.assertEqual(out.count("adopted"), 2)
+        self.assertEqual(out, "adopted 2 jobs\n")
         self.assertEqual(call("plan", str(self.dag))[1], "all 2 jobs are current\n")
+
+    def test_adopt_counts_what_it_leaves_and_lists_jobs_when_asked(self):
+        (self.root / "work").mkdir()
+        (self.root / "work/upper.txt").write_text("HELLO")
+        code, out, _ = call("adopt", self.write())
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out.splitlines(), ["adopted 1 job; left 1", "  op2 x1: output missing", "  --verbose lists every job"]
+        )
+        _, out, _ = call("adopt", str(self.dag), "--verbose")
+        self.assertIn("[2] left    op2: output missing", out)
 
     def test_only_runs_the_chosen_jobs_and_what_they_need(self):
         self.data["jobs"][1]["outputs"]["output"]["entities"] = {"id": "final"}
@@ -342,7 +415,7 @@ class CliTests(unittest.TestCase):
         code, out, err = call("run", str(self.dag), "--entity", "id=final", "--force")
 
         self.assertEqual(code, 0, err)
-        self.assertIn("1 job can start, 1 job is current", out)
+        self.assertIn("1 job can start, 1 job is current", err)
         self.assertEqual(upstream.stat().st_mtime_ns, upstream_stamp)
         self.assertEqual((self.root / "final.txt").read_text(), "HELLO!")
 
@@ -354,7 +427,7 @@ class CliTests(unittest.TestCase):
         code, out, err = call("run", str(self.dag), "--entity", "id=final", "--force")
 
         self.assertEqual(code, 0, err)
-        self.assertIn("1 job can start, 1 job will wait for it", out)
+        self.assertIn("1 job can start, 1 job will wait for it", err)
         self.assertEqual((self.root / "work/upper.txt").read_text(), "GOODBYE")
         self.assertEqual((self.root / "final.txt").read_text(), "GOODBYE!")
 
@@ -364,7 +437,7 @@ class CliTests(unittest.TestCase):
         code, out, err = call("run", str(self.dag), "--force")
 
         self.assertEqual(code, 0, err)
-        self.assertIn("1 job can start, 1 job will wait for it", out)
+        self.assertIn("1 job can start, 1 job will wait for it", err)
 
     def test_force_with_product_or_stage_only_forces_matching_jobs(self):
         self.data["jobs"][1]["outputs"]["output"]["product"] = "final"
@@ -378,7 +451,7 @@ class CliTests(unittest.TestCase):
             with self.subTest(selection=selection):
                 code, out, err = call("run", str(self.dag), *selection, "--force")
                 self.assertEqual(code, 0, err)
-                self.assertIn("1 job can start, 1 job is current", out)
+                self.assertIn("1 job can start, 1 job is current", err)
 
     def test_a_spitdag_is_given_alone(self):
         code, _, err = call("plan", self.write(), str(self.dag))
@@ -401,7 +474,7 @@ class CliTests(unittest.TestCase):
         self.data["jobs"][0]["cores"] = 4
         code, out, err = call("run", self.write(), "-j", "2")
         self.assertEqual(code, 0, err)
-        self.assertIn("[1] needs 4 cores where the run has 2; it will run alone", out)
+        self.assertIn("[1] needs 4 cores where the run has 2; it will run alone", err)
         self.assertEqual((self.root / "final.txt").read_text(), "HELLO!")
 
     def test_a_job_declaring_more_memory_than_the_run_has_is_refused(self):
@@ -414,7 +487,7 @@ class CliTests(unittest.TestCase):
         self.assertFalse((self.root / "work/upper.txt").exists())
         code, out, err = call("run", self.write(), "--memory", "32M", "--no-enforce-memory")
         self.assertEqual(code, 0, err)
-        self.assertIn("[2] needs 64M of memory where the run has 32M; it will run alone", out)
+        self.assertIn("[2] needs 64M of memory where the run has 32M; it will run alone", err)
         self.assertEqual((self.root / "final.txt").read_text(), "HELLO!")
 
     def test_memory_takes_a_size_with_a_unit(self):

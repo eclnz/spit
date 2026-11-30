@@ -51,12 +51,25 @@ let read_expansion input =
             | Some { node = String text; _ } -> Some text
             | Some _ -> None
           in
+          let field_of (value : expr) =
+            match value.node with
+            | Call ({ node = Name (("REASON" | "STATUS" | "AT") as field); _ }, inner) -> (
+                match inner with
+                | [ { key = None; value = subject } ] ->
+                    Option.map
+                      (fun port -> (port, String.lowercase_ascii field))
+                      (Placeholder.simple subject)
+                | _ -> None)
+            | _ -> None
+          in
           match (positional, separator) with
           | [ { value; _ } ], Some separator -> (
-              match (Placeholder.simple value, value_of value) with
-              | Some port, _ -> Ok (Function ("join", [ port; separator ]))
-              | None, Some (port, dim) -> Ok (Function ("join_values", [ port; dim; separator ]))
-              | None, None -> invalid ())
+              match (Placeholder.simple value, value_of value, field_of value) with
+              | Some port, _, _ -> Ok (Function ("join", [ port; separator ]))
+              | None, Some (port, dim), _ -> Ok (Function ("join_values", [ port; dim; separator ]))
+              | None, None, Some (port, field) ->
+                  Ok (Function ("join_field", [ port; field; separator ]))
+              | None, None, None -> invalid ())
           | _ -> invalid ())
       | "SCALAR" when only [ "min"; "max" ] -> (
           let bound key =

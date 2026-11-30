@@ -80,7 +80,7 @@ exit 1
 }
 --- stderr
 
-$ spit-bash explain 4 jobs.spitdag
+$ spit-bash explain jobs.spitdag --job 4
 exit 1
 --- stdout
 Job 4: after after_tool.txt
@@ -92,15 +92,16 @@ Job 4: after after_tool.txt
 $ spit-bash run jobs.spitdag --cores 1
 exit 1
 --- stdout
+--- stderr
 1 job can start, 4 jobs are blocked
 blocked: reader: missing external input: absent.txt (1 more depends on it)
 blocked: tool: program not found: no-such-spit-bash-program (1 more depends on it)
---- stderr
 nothing was run: 4 jobs are blocked. Fix the cause, or pass --partial to run the jobs that are not.
 
 $ spit-bash run jobs.spitdag --cores 1 --verbose
 exit 1
 --- stdout
+--- stderr
 1 job can start, 4 jobs are blocked
 blocked: reader: missing external input: absent.txt (1 more depends on it)
 blocked: tool: program not found: no-such-spit-bash-program (1 more depends on it)
@@ -109,12 +110,13 @@ blocked: tool: program not found: no-such-spit-bash-program (1 more depends on i
 [3] blocked tool: program not found: no-such-spit-bash-program
 [4] blocked after after_tool.txt: dependency blocked: 3
 [5] ready   fine: output missing
---- stderr
 nothing was run: 4 jobs are blocked. Fix the cause, or pass --partial to run the jobs that are not.
 
 $ spit-bash run jobs.spitdag --cores 1 --partial
 exit 1
 --- stdout
+1 done, 0 checked, 0 failed, 0 current, 4 blocked
+--- stderr
 1 job can start, 4 jobs are blocked
 blocked: reader: missing external input: absent.txt (1 more depends on it)
 blocked: tool: program not found: no-such-spit-bash-program (1 more depends on it)
@@ -122,12 +124,12 @@ blocked: tool: program not found: no-such-spit-bash-program (1 more depends on i
 Running 1 job
   [5] start   fine
   [5] done    fine in <time>; 0 left
---- stderr
-1 done, 0 checked, 0 failed, 0 current, 4 blocked
 
 $ spit-bash run jobs.spitdag --cores 1 --verbose --partial
 exit 1
 --- stdout
+1 done, 0 checked, 0 failed, 0 current, 4 blocked
+--- stderr
 1 job can start, 4 jobs are blocked
 blocked: reader: missing external input: absent.txt (1 more depends on it)
 blocked: tool: program not found: no-such-spit-bash-program (1 more depends on it)
@@ -140,5 +142,3 @@ blocked: tool: program not found: no-such-spit-bash-program (1 more depends on i
 Running 1 job
   [5] start   fine
   [5] done    fine in <time>; 0 left
---- stderr
-1 done, 0 checked, 0 failed, 0 current, 4 blocked

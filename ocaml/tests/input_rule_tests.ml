@@ -138,6 +138,53 @@ let tests =
           "valley/sedge/3.csv";
           "valley/sedge/calibration.txt";
         ]
+      ~texts:[] "an_exclusion_naming_some_dimensions_removes_every_artifact_with_those_values"
+      "operation clean: (days: MANY(FILE(Readings, ext: \".csv\")), offset: FILE(Offset, ext: \
+       \".txt\")) -> FILE(Readings, ext: \"\")\n\
+      \    command:\n\
+      \        clean {days} {offset} {output}\n\
+       default entities: ENTITY_FORMAT(assignment: \"=\", separator: \"_\")\n\
+       default path: \"out/{PRODUCT()}[/{ENTITIES()}]\"\n\
+       source reading: FILE(Readings, ext: \".csv\", dims: [region, site, day])\n\
+       source calibration: FILE(Offset, ext: \".txt\", dims: [region, site])\n\
+       product cleaned: clean(reading[vary: [day]], calibration)\n"
+      [
+        ( Recipe
+            "pipeline: \"pipeline.spit\"\n\
+             root: \"data\"\n\
+             inputs:\n\
+            \    reading: \"{region}/{site}/{day}\"\n\
+            \    calibration: \"{region}/{site}/calibration*\"\n\
+            \    contexts: \"{region}/{site}\"\n\
+             exclude: reading[where: {site: \"sedge\", day: \"3\"}]\n\
+             exclude: reading[where: {region: \"coast\", day: \"1\"}]\n\
+             prefer: \"*/*/calibration.txt\"\n",
+          [
+            at "removed.0.entities" "{\"day\":\"3\",\"region\":\"valley\",\"site\":\"sedge\"}";
+            at "removed.1.entities.site" "\"alder\"";
+            at "removed.2.entities.site" "\"dune\"";
+            at "removed.2.rule"
+              "\"exclude: reading[where: {region: \\\"coast\\\", day: \\\"1\\\"}]\"";
+            at "jobs.0.inputs.days.*.entities.day" "[\"2\"]";
+            at "jobs.1.inputs.days.*.entities.day" "[\"2\"]";
+            at "jobs.2.inputs.days.*.entities.day" "[\"1\"]";
+          ] );
+      ];
+    test ~sources:[] ~datasets:[]
+      ~files:
+        [
+          "coast/alder/1.csv";
+          "coast/alder/2.csv";
+          "coast/alder/calibration.txt";
+          "coast/dune/1.csv";
+          "coast/dune/2.csv";
+          "coast/dune/calibration.txt";
+          "coast/dune/calibration_2024.txt";
+          "valley/reed/calibration.txt";
+          "valley/sedge/1.csv";
+          "valley/sedge/3.csv";
+          "valley/sedge/calibration.txt";
+        ]
       ~texts:[] "an_exclusion_that_matches_nothing_is_an_error"
       "operation clean: (days: MANY(FILE(Readings, ext: \".csv\")), offset: FILE(Offset, ext: \
        \".txt\")) -> FILE(Readings, ext: \"\")\n\

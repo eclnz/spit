@@ -115,15 +115,43 @@ def _plural(count: int, word: str) -> str:
     return f"{count} {word}{'' if count == 1 else 's'}"
 
 
-def _file_line(review: Review, created: set[Path]) -> str:
+def _flag_line(review: Review) -> str:
     if review.file is None:
-        return f"  no file holds its verdicts; name one in the recipe with `review {review.name} from FILE`"
+        return f'  no file lists what it flags; name one in the recipe with `flag {review.name}: "FILE"`'
+    if not review.found:
+        return f"  nothing is flagged: {review.file} is missing"
+    line = f"  flagged in {review.file}, which holds {_plural(review.verdicts, 'row')}"
+    if review.unmatched:
+        lines = ", ".join(str(number) for number in review.unmatched)
+        line += f"; {_plural(len(review.unmatched), 'row')} matched no artifact (line{'s' if len(review.unmatched) > 1 else ''} {lines})"
+    return line
+
+
+def _file_line(review: Review, created: set[Path], added: dict[Path, int]) -> str:
+    if review.file is None:
+        return f'  no file holds its verdicts; name one in the recipe with `review {review.name}: "FILE"`'
+    if review.flag:
+        return _flag_line(review)
     if review.file in created:
         return f"  record verdicts in {review.file}, created by this run"
+    if review.file in added:
+        return f"  record verdicts in {review.file}, on the {_plural(added[review.file], 'row')} this run added"
     if not review.found:
         return f"  record verdicts in {review.file}, which was missing when the runner read it"
-    held = "none" if review.verdicts == 0 else str(review.verdicts)
-    line = f"  record verdicts in {review.file}, which held {held}"
+    if review.generated:
+        held = (
+            "where no artifact's last row has a verdict yet"
+            if review.verdicts == 0
+            else f"where {_plural(review.verdicts, 'artifact')} {'has' if review.verdicts == 1 else 'have'} "
+            "a verdict on the last row"
+        )
+    else:
+        held = (
+            "which holds no verdicts yet"
+            if review.verdicts == 0
+            else f"which holds {_plural(review.verdicts, 'verdict')}"
+        )
+    line = f"  record verdicts in {review.file}, {held}"
     if review.unmatched:
         lines = ", ".join(str(number) for number in review.unmatched)
         line += f"; {_plural(len(review.unmatched), 'row')} matched no artifact (line{'s' if len(review.unmatched) > 1 else ''} {lines})"
@@ -145,8 +173,16 @@ def _waiting_line(item: Waiting, after_run: bool) -> str:
             return f"  missing{maker}: {item.file}"
 
 
+READY_SHOWN = 3
+
+
 def review_lines(
-    reports: list[ReviewReport], *, after_run: bool = False, created: set[Path] | None = None
+    reports: list[ReviewReport],
+    *,
+    after_run: bool = False,
+    created: set[Path] | None = None,
+    added: dict[Path, int] | None = None,
+    verbose: bool = False,
 ) -> list[str]:
     lines: list[str] = []
     made = created if created is not None else set()
@@ -156,13 +192,29 @@ def review_lines(
             continue
         rejected = [entry.target for entry in report.targets if isinstance(entry, Rejected)]
         held = len(report.targets) - len(rejected)
-        counts = f"{len(rejected)} rejected, {held} held"
-        lines.append(f"review `{review.name}`: {counts}")
-        lines.append(_file_line(review, made))
+        if review.flag:
+            lines.append(f"flag `{review.name}`: {len(rejected)} dropped")
+        else:
+            lines.append(f"review `{review.name}`: {len(rejected)} rejected, {held} held")
+        lines.append(_file_line(review, made, added or {}))
         for target in rejected:
-            line = f"  rejected {target.identity}" + (f" (line {target.line})" if target.line else "")
+            word = "dropped" if review.flag else "rejected"
+            line = f"  {word} {target.identity}" + (f" (line {target.line})" if target.line else "")
             lines.append(line + (f": {target.reason}" if target.reason else ""))
-        lines.extend(_waiting_line(entry, after_run) for entry in report.targets if isinstance(entry, Waiting))
+        waiting = [entry for entry in report.targets if isinstance(entry, Waiting)]
+        ready = [entry for entry in waiting if entry.readiness is Readiness.READY]
+        shown = ready if verbose or review.file is None or len(ready) <= READY_SHOWN else ready[:READY_SHOWN]
+        listed = {id(entry) for entry in shown}
+        lines.extend(
+            _waiting_line(entry, after_run)
+            for entry in waiting
+            if entry.readiness is not Readiness.READY or id(entry) in listed
+        )
+        if len(shown) < len(ready):
+            lines.append(
+                f"  and {len(ready) - len(shown)} more ready to inspect, each with its evidence in {review.file}; "
+                "--verbose lists them"
+            )
     return lines
 
 

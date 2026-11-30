@@ -1,6 +1,6 @@
 # The `.spitdag` format
 
-A `.spitdag` is what `spit dag -o` writes and `spit dag --json` prints: every job a pipeline resolves to over one dataset, each with its files and its commands. A backend that runs the jobs reads nothing else: no pipeline, path rule or command template. SPIT writes version 19 for plans with declared review evidence and version 18 otherwise. `spit --dag-version` prints its latest format version. Use `spit dag --commands` for a readable view of the same commands.
+A `.spitdag` is what `spit dag` prints, or writes with `-o`: every job a pipeline resolves to over one dataset, each with its files and its commands. A backend that runs the jobs reads nothing else: no pipeline, path rule or command template. SPIT writes version 20. `spit-bash --dag-version` prints the latest version the runner reads, and `spit-bash plan --verbose` gives a readable view of the jobs.
 
 ## Document
 
@@ -37,7 +37,7 @@ A `.spitdag` is one JSON object, followed by a newline:
 | `executables` | The program each command, `verify` command, check and tool probe starts with, once each, in text order. A command whose first word is a path names no program and is left out. A backend can check these are installed before running anything. |
 | `tools` | What each tool is on the machine the jobs run on, from the recipe's `.spitenv`: see [Tools](#tools). `[]` without one. |
 | `removed` | What the input stage left out of the dataset, and why: see [Removal](#removal). `[]` when nothing was. |
-| `left_out` | Outputs whose jobs could not be planned, each with its reasons: see [Left out](#left-out). `[]` for a complete plan. |
+| `left_out` | Outputs whose jobs could not be resolved, each with its reasons: see [Left out](#left-out). `[]` for a complete DAG. |
 | `reviews` | Each review the pipeline attaches, with its file and scope: see [Reviews](#reviews). `[]` for a pipeline with none. |
 | `pipeline_folder` | The absolute path of the folder holding the pipeline's own file, which a [`here` part](#commands) is under; `null` when SPIT did not read the pipeline from a file. |
 | `pipeline_files` | Every file the pipeline was read from, with its git blob id: see [Where jobs come from](#where-jobs-come-from). |
@@ -79,16 +79,16 @@ A path is unique across all three, so a command part, a `stdin` or `stdout` and 
 Each artifact or group a named or conditional `exclude` rule removed, as the `.spitout` records it:
 
 ```json
-{"product": "bold", "entities": {"run": "3", "ses": "02", "sub": "02"}, "rule": "exclude bold[sub=02,ses=02,run=3]", "origin": "line 4", "reason": "corrupted", "found": null}
+{"product": "bold", "entities": {"run": "3", "ses": "02", "sub": "02"}, "rule": "exclude: bold[where: {sub: \"02\", ses: \"02\", run: \"3\"}]", "origin": "line 4", "reason": "corrupted", "found": null}
 ```
 
 | Field | Holds |
 | --- | --- |
-| `product` | The removed artifact's product, or `null` for a group, which removed every artifact whose identity includes `entities`. |
+| `product` | The removed artifact's product, or `null` for a group, which removed every artifact whose identity includes `entities`. A rule whose `where:` names only some dimensions gives an entry for each artifact it removed, with that artifact's whole identity. |
 | `entities` | Each dimension and value, as strings, in name order. |
 | `rule` | The rule that removed it, as written. |
 | `origin` | Where the rule is: `line 4` of the recipe. `null` when not recorded. |
-| `reason` | Why, from a named exclusion's comment; `null` when not given. |
+| `reason` | Why, from the rule's `reason:` line; `null` when not given. |
 | `found` | For a group a counting conditional `exclude` rule removed, how many it found; `null` otherwise. |
 
 Nothing in `removed` is among the jobs' inputs: the record says what was left out, so a report can say so.
@@ -103,7 +103,7 @@ Each output that could not be produced has its identity and the input gaps that 
 {"identity": "report[store=s07]", "reasons": ["input `weeks` needs revenue[store=s07,week=2026-W36], which cannot be produced"]}
 ```
 
-`dag --partial` fills this array while keeping every complete job. Plain `dag` fails if any output would be left out. A reason about a step that a call to an [operation carried out by steps](guide/pipelines.md#composite-operations) made starts with the call, as ``in `m, t = L::summarise(...)`: ``. The reasons are the same kinds shown by `spit artifacts`: a missing or ambiguous input, a collection below `@min`, or an input artifact whose job cannot be completed. A job whose `many` input has a member that cannot be produced is left out too, so a partial plan never runs an aggregate over fewer members than it names.
+`dag` fails rather than leave an output out, so a DAG it writes holds an empty `left_out`. A runner reads the array as listed here.
 
 ## Reviews
 
@@ -112,6 +112,7 @@ A [review](guide/datasets.md#human-review) names the product that receives human
 ```json
 {
   "name": "summary",
+  "kind": "review",
   "file": "/study/qc/looked_at.csv",
   "dimensions": ["sub"],
   "targets": [
@@ -120,6 +121,7 @@ A [review](guide/datasets.md#human-review) names the product that receives human
 }
 ```
 
+- `kind` is `review` or `flag`. A review needs a verdict for each target, and holds a target whose verdict is pending. A flag's file lists only what fails: each row, by dimension values, rejects the targets it names, with its `reason`, and a target no row names is open. A flag's file has no `verdict` column, and a runner never writes to it. A DAG before version 20 has no `kind`, and every entry is a review.
 - `file` is the recipe-relative reference resolved to an absolute path, or `null` for a review with no file.
 - `dimensions` contains the permitted CSV dimension columns, defined by the product the review judges.
 - SPIT writes `input: null` to apply verdicts to every ordinary reader. Older DAGs can contain `input: {"job": N, "port": P}` to apply them to one job and zero-based input port.
@@ -161,9 +163,10 @@ Run checks on the artifact before the screen. A normal status of zero passes, an
 | `stage` | The stage of the step that made the job, outermost first, such as `["preprocess", "combine"]`; `[]` outside every stage. |
 | `origin` | Where the step that made the job is written, as `{"call": 0, "file": 1, "line": 14}`. See [Where jobs come from](#where-jobs-come-from). |
 | `inputs` | Each input port and the artifacts bound to it, in port order. A `one` port holds one artifact; a `many` port holds its collection in natural order. |
+| `identities` | Each [identity input](#identities) port, by name: `{}` for a job with none. Identity ports are not in `inputs`, and port numbers in `commands` and `collection` count `inputs` alone. |
 | `outputs` | Each output port and the artifact it writes. A single unnamed output is `output`. |
 | `seed_folders` | When present, a map from each seeded output folder port to the single input folder port that supplies its initial contents. |
-| `depends_on` | The jobs that write this job's inputs, including every producer of a directory view's members. |
+| `depends_on` | The jobs that write this job's inputs, including every producer of a directory view's members and of an identity port's members. |
 | `dependents` | The jobs that read this job's outputs. |
 | `commands` | The commands that write the outputs, run in order until one fails: see [Commands](#commands). `[]` for an operation with none. |
 | `verify` | The commands that check the inputs before `commands` run, in order; `[]` for none. Each is a list of arguments. |
@@ -189,7 +192,7 @@ Each of a job's `commands` is an object:
 
 Most jobs have one command. A [command of several lines](guide/operations.md#several-commands-in-one-job) gives a job one for each line, in the order written. Run them in that order, each once the one before it exits with status 0. When one fails, the job fails, and the commands after it do not run; report which, by its place from 1, as in `command 2 exited with status 1`.
 
-A command's `command`, as a `verify` command and a check's, is a list of arguments, and each argument is a list of parts, joined with nothing between them. A part is either literal text, a JSON string, or an artifact's path, `{"path": P}` with `P` the artifact's `path`. The template `tool --in={raw} -o {@output}` becomes:
+A command's `command`, as a `verify` command and a check's, is a list of arguments, and each argument is a list of parts, joined with nothing between them. A part is either literal text, a JSON string, or an artifact's path, `{"path": P}` with `P` the artifact's `path`. The template `tool --in={raw} -o {output}` becomes:
 
 ```json
 [["tool"], ["--in=", {"path": "in/1.txt"}], ["-o"], [{"path": "out/1.txt"}]]
@@ -205,7 +208,7 @@ That is four arguments: `tool`, `--in=in/1.txt`, `-o` and `out/1.txt`. A `many` 
 
 Use the `dir` or `stem` text as the part, as a `path` part is used. Version 4 added these two parts; a reader written for version 3 does not know them.
 
-`{@here}` in a template, the folder of the file that declares the operation, becomes a `here` part holding that folder relative to `pipeline_folder`, `""` for `pipeline_folder` itself:
+`{HERE()}` in a template, the folder of the file that declares the operation, becomes a `here` part holding that folder relative to `pipeline_folder`, `""` for `pipeline_folder` itself:
 
 ```json
 [["python3"], [{"here": "libs"}, "/scripts/table.py"]]
@@ -215,7 +218,7 @@ Use `pipeline_folder`, then `/` and the part's text unless it is empty, as the p
 
 ### Numbers read from files
 
-`@scalar(tr, min=5)` in a template, the number in an input's file, becomes a `scalar` part holding the file's path and the bounds, with `null` for one not given:
+`{SCALAR(tr, min: 5)}` in a template, the number in an input's file, becomes a `scalar` part holding the file's path and the bounds, with `null` for one not given:
 
 ```json
 [["oxford_asl"], ["--tr"], [{"scalar": "derivatives/tr/sub=01.txt", "min": 5, "max": null}]]
@@ -262,7 +265,7 @@ The path in a `member` argument must match the artifact at its declared port and
 
 A job's optional `missing` array gives each deferred input gap as a `message` and a `member` key. The key is a tuple of the collection's varied values, or `null` for a gap on the whole job. A gap blocks admitted work when its member is required.
 
-`@join(images)` and `@list(images)` in a template become a `join` or `list` part. Each carries the port position and paths in collection order. `@join(images.run)` gives `join_values` in place of `join` and holds the dimension values:
+`{JOIN(images)}` and `{LIST(images)}` in a template become a `join` or `list` part. Each carries the port position and paths in collection order. `{JOIN(VALUE(images, dim: run))}` gives `join_values` in place of `join` and holds the dimension values:
 
 ```json
 [["--inputs=", {"join": ["in/run=2.nii.gz", "in/run=10.nii.gz"], "separator": ",", "port": 0}], ["--file-list"], [{"list": ["in/run=2.nii.gz", "in/run=10.nii.gz"], "port": 0}]]
@@ -270,11 +273,33 @@ A job's optional `missing` array gives each deferred input gap as a `message` an
 
 Each path names one of the job's inputs. A `join` part's text is each path, resolved against its artifact's root as a `path` part's is, joined with the separator; a path holding a nonempty separator cannot be split apart again, so refuse the job. A `list` part's text is the path of a file that holds each path, made absolute, followed by a newline, in order; an empty list is an empty file. Write the file when the job starts, before its `verify` commands, give the same file to every command and `verify` command of the job that names the same paths, and remove it when the job ends, whether it succeeds, fails or is cancelled. Neither part is a check's, a program or a redirection. The file's own path is not part of the work: see [Identifying work](#identifying-work). Version 15 added these parts.
 
-`@join(images.run)`, of a dimension's values, is literal text in the DAG.
+### Identities
+
+An identity port holds a product's identities, with no files, for a job that reports which of them made it through:
+
+```json
+{"product": "subject", "status": "dropped", "dimensions": ["sub"], "members": [ARTIFACT, ...]}
+```
+
+- `members` are the product's artifacts the call's selection matched, in natural order, in the same form as `inputs`. A runner never reads, hashes or requires their files.
+- `status` is `kept`, `dropped`, or `null` for both.
+- `dimensions` are the product's, which name each member, including a member no artifact stands for.
+
+A runner gives each member a fate before the job runs. A member is dropped when a review or flag rejects it, or when the job that makes it is not required: an input was rejected, or its collection fell below its `minimum`. Each dropped member has a reason and the product where it was dropped. For a collection, the reason counts the members lost and gives theirs. A [removal](#removal) whose `found` is not `null` adds a dropped member for each of its groups that names every one of `dimensions`, at `recipe`, with the rule's `reason`. A member waiting for a verdict holds the job.
+
+A command reads the port through `identities` parts, which a runner replaces before it identifies the job's work, so a changed fate changes the work and reruns the job:
+
+```json
+[{"identities": "roster", "join": {"dim": "sub"}, "separator": ","}]
+[{"identities": "roster", "join": "reason", "separator": ";"}]
+[{"identities": "roster", "list": true}]
+```
+
+A `join` part is one argument: each member's value of the dimension, or its `status` (`kept` or `dropped`), `reason` or `at`, empty for a kept member, joined with the separator. A `list` part is the path of a CSV file, written as a `list` part's file is, with a header of `dimensions`, `status`, `reason` and `at`, and a row for each member. Version 20 added identity ports.
 
 ### Standard input and output
 
-A command written `wc -l < {table} > {@output}` reads an input on its standard input and writes an output on its standard output. It names the two files in `stdin` and `stdout`, and its `command` holds only the program and its arguments:
+A command written `wc -l < {table} > {output}` reads an input on its standard input and writes an output on its standard output. It names the two files in `stdin` and `stdout`, and its `command` holds only the program and its arguments:
 
 ```json
 "commands": [{"command": [["wc"], ["-l"]], "stdin": "in/sheet=a.tsv", "stdout": "out/lines/sheet=a.txt"}]
@@ -302,7 +327,7 @@ The output is otherwise like any other: it must exist once the job's commands su
 - `memory` is a whole number of bytes, at most 2^53, or `null` when the operation claims none.
 - Start a job only when the cores and memory it needs are free beside those of the jobs already running, and count them as taken until its `"after"` checks finish. A job that needs more than the backend has in all cannot be started that way: refuse it, or run it alone, as the backend chooses.
 - `memory` is the most each of the job's `verify` commands and `commands` may hold, together with every process it starts. A backend may stop a job that holds more, and report it as failed. Treat `null` as needing none and setting no limit.
-- A command holds the number of cores where the pipeline asked for it, with `{@cores}`, as `["-t"], ["8"]` above, so the tool uses what it was given; a backend changes nothing in `commands`.
+- A command holds the number of cores where the pipeline asked for it, with `{CORES()}`, as `["-t"], ["8"]` above, so the tool uses what it was given; a backend changes nothing in `commands`.
 
 `cores` and `memory` say how to schedule the job, not what it makes, so a backend that identifies a job's work leaves them out.
 
@@ -376,7 +401,7 @@ An operation can be carried out by a body of steps rather than a command, and a 
 ]
 ```
 
-The first is the pipeline itself, by its file name. The others are the files it imports, at any depth, each by its path from the pipeline's folder. `blob` is the file's git blob id, the SHA-1 of `blob <length>\0` and its bytes, which is what `git hash-object <file>` prints. `git log --all --find-object=<blob>` finds the revisions that hold that exact text, and `git hash-object` on a checkout's files tells whether the plan came from them.
+The first is the pipeline itself, by its file name. The others are the files it imports, at any depth, each by its path from the pipeline's folder. `blob` is the file's git blob id, the SHA-1 of `blob <length>\0` and its bytes, which is what `git hash-object <file>` prints. `git log --all --find-object=<blob>` finds the revisions that hold that exact text, and `git hash-object` on a checkout's files tells whether the DAG came from them.
 
 `calls` lists each call to an operation carried out by steps. Calls written in the pipeline come in the order they are written, each followed by the calls its body makes, in the order the body writes them, so a call's `parent` always comes before it:
 
@@ -454,3 +479,4 @@ What each version added, for a reader that must know which fields to expect.
 - Version 17 added runtime gates and collection members.
 - Version 18 added [calculations](#calculations).
 - Version 19 added bound [review evidence](#reviews).
+- Version 20 added each review's `kind`, for [flags](#reviews), and each job's [`identities`](#identities).

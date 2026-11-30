@@ -92,6 +92,7 @@ let gate names = function
   | Check test -> Check { test with name = names.gate test.name }
   | Screen test -> Screen { test with name = names.gate test.name }
   | Review name -> Review (names.gate name)
+  | Flag name -> Flag (names.gate name)
 
 let rec scope names value =
   {

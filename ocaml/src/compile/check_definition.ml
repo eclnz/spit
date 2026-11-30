@@ -88,6 +88,18 @@ let validate gates settings =
                 uses
             in
             ()
+        | Gate (Gate_kind.Flag, _, uses) ->
+            let flags = List.filter_map (function Flag name -> Some name | _ -> None) gates in
+            let+ _ =
+              read_list
+                (fun (used : gate_use) ->
+                  let name = ref_name used.gate in
+                  if not (List.mem name flags) then error (Problem.Flag_unknown name)
+                  else if used.args <> [] then error (Problem.Flag_arguments name)
+                  else Ok ())
+                uses
+            in
+            ()
         | _ -> Ok ())
       settings
   in
@@ -101,7 +113,7 @@ let bind_named definitions span (used : gate_use) =
         (fun gate ->
           match gate with
           | Check test | Screen test -> test.name = ref_name used.gate
-          | Review _ -> false)
+          | Review _ | Flag _ -> false)
         definitions
     with
     | Some (Check test | Screen test) ->

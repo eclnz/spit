@@ -73,8 +73,12 @@ class IncrementalTests(unittest.TestCase):
 
     def outcome(self, *flags):
         self.compile()
+        moving = "--move-files" in flags
+        flags = tuple(flag for flag in flags if flag != "--move-files") + (() if moving else ("--no-move",))
         plan = json.loads(spit_bash(self.root, "plan", "--json", *flags).stdout)
         statuses = Counter(job["status"] for job in plan["jobs"])
+        if moving:
+            spit_bash(self.root, "move", *flags)
         run = spit_bash(self.root, "run", *flags)
         done = int(re.findall(r"(\d+) done,", run.stdout + run.stderr)[-1])
         return dict(statuses), done
@@ -264,7 +268,7 @@ class IncrementalTests(unittest.TestCase):
         for name, text in (("9", "a\nb\n"), ("10", "b\na\n"), ("11", "b\nb\na\n")):
             (self.root / f"input/{name}.txt").write_text(text)
         self.compile()
-        self.assertIn("0 failed", spit_bash(self.root, "run").stderr)
+        self.assertIn("0 failed", spit_bash(self.root, "run").stdout)
         self.edit("dims: [sub]", "dims: [id]")
         self.edit("input/{sub}", "input/{id}")
         self.edit("vary: [sub]", "vary: [id]")
@@ -293,16 +297,20 @@ class IncrementalTests(unittest.TestCase):
         self.edit("product tally:", "product counts:")
         self.assertReruns({"run": 2, "skip": 3}, 2)
 
-    def test_a_new_layout_without_move_files_says_moving_would_rerun_nothing(self):
+    def test_a_new_layout_waits_for_move_and_runs_nothing_until_then(self):
         self.edit('default path: "out/', 'default path: "results/')
         self.compile()
         plan = spit_bash(self.root, "plan")
-        self.assertIn(
-            "4 jobs rerun only because their outputs are recorded at other paths; --move-files moves them instead\n",
-            plan.stderr,
-        )
-        moved = spit_bash(self.root, "plan", "--move-files")
-        self.assertNotIn("--move-files moves them", moved.stderr)
+        hint = "4 jobs have outputs at paths the pipeline no longer gives; `spit-bash move` moves them"
+        self.assertIn(hint, plan.stderr)
+        run = spit_bash(self.root, "run")
+        self.assertEqual(run.returncode, 1)
+        self.assertIn(f"nothing was run: {hint}", run.stderr)
+        moved = spit_bash(self.root, "move")
+        self.assertEqual(moved.returncode, 0, moved.stderr)
+        self.assertIn("4 jobs moved; every output is at the path the pipeline gives", moved.stdout)
+        self.assertIn("are current", spit_bash(self.root, "plan").stdout)
+        self.assertNotIn(hint, spit_bash(self.root, "plan", "--no-move").stderr)
 
     def test_swapping_the_content_of_two_sources_reruns_what_reads_them(self):
         a, b = (self.root / "input/s1.txt"), (self.root / "input/s2.txt")

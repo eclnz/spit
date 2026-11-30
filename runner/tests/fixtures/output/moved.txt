@@ -1,18 +1,20 @@
-$ spit-bash plan jobs.spitdag --move-files
+$ spit-bash plan jobs.spitdag
 exit 0
 --- stdout
 1 job will move its outputs, 1 job is current
 --- stderr
+1 job has outputs at paths the pipeline no longer gives; `spit-bash move` moves them, or `--no-move` makes them again
 
-$ spit-bash plan jobs.spitdag --verbose --move-files
+$ spit-bash plan jobs.spitdag --verbose
 exit 0
 --- stdout
 1 job will move its outputs, 1 job is current
 [1] place   op1: moves work/upper.txt -> moved/upper.txt
 [2] current op2: current
 --- stderr
+1 job has outputs at paths the pipeline no longer gives; `spit-bash move` moves them, or `--no-move` makes them again
 
-$ spit-bash plan jobs.spitdag --json --move-files
+$ spit-bash plan jobs.spitdag --json
 exit 0
 --- stdout
 {
@@ -48,8 +50,9 @@ exit 0
   ]
 }
 --- stderr
+1 job has outputs at paths the pipeline no longer gives; `spit-bash move` moves them, or `--no-move` makes them again
 
-$ spit-bash explain 2 jobs.spitdag --move-files
+$ spit-bash explain jobs.spitdag --job 2
 exit 0
 --- stdout
 Job 2: op2
@@ -63,26 +66,29 @@ Job 2: op2
     none differs from the record
 --- stderr
 
-$ spit-bash run jobs.spitdag --cores 1 --move-files
-exit 0
+$ spit-bash run jobs.spitdag --cores 1
+exit 1
 --- stdout
-1 job will move its outputs, 1 job is current
-
-Moving the outputs of 1 job
-  [1] moved   op1: work/upper.txt -> moved/upper.txt
 --- stderr
-outputs were moved to the paths the pipeline now gives them; a tool that wrote those paths into its output is not rerun
-0 done, 1 moved, 0 checked, 0 failed, 1 current, 0 blocked
+1 job will move its outputs, 1 job is current
+nothing was run: 1 job has outputs at paths the pipeline no longer gives; `spit-bash move` moves them, or `--no-move` makes them again
 
-$ spit-bash run jobs.spitdag --cores 1 --verbose --move-files
-exit 0
+$ spit-bash run jobs.spitdag --cores 1 --verbose
+exit 1
 --- stdout
+--- stderr
 1 job will move its outputs, 1 job is current
 [1] place   op1: moves work/upper.txt -> moved/upper.txt
 [2] current op2: current
+nothing was run: 1 job has outputs at paths the pipeline no longer gives; `spit-bash move` moves them, or `--no-move` makes them again
+
+$ spit-bash move jobs.spitdag
+exit 0
+--- stdout
+1 job moved; every output is at the path the pipeline gives
+--- stderr
+1 job will move its outputs, 1 job is current
 
 Moving the outputs of 1 job
   [1] moved   op1: work/upper.txt -> moved/upper.txt
---- stderr
 outputs were moved to the paths the pipeline now gives them; a tool that wrote those paths into its output is not rerun
-0 done, 1 moved, 0 checked, 0 failed, 1 current, 0 blocked

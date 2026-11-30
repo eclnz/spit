@@ -138,13 +138,13 @@ class StreamTests(unittest.TestCase):
         with self.assertRaisesRegex(DagError, "stdout"):
             read(data)
 
-    def test_reads_dag_versions_18_and_19(self):
+    def test_reads_dag_versions_18_to_20(self):
         data = streamed(self.root, UPPER)
-        read(data)
-        data["version"] = 19
-        read(data)
+        for version in (18, 19, 20):
+            data["version"] = version
+            read(data)
         data["version"] = 17
-        with self.assertRaisesRegex(DagError, "spit-bash reads versions 18 and 19 of the DAG format"):
+        with self.assertRaisesRegex(DagError, "spit-bash reads versions 18, 19 and 20 of the DAG format"):
             read(data)
 
 

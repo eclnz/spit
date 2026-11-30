@@ -1,7 +1,6 @@
 type extension_writer = Operation_writes of string | Source_declares of string
 
 type t =
-  | Usage of string
   | File_failed of string
   | Syntax of string * Ast.problem
   | Not_implemented of string * string
@@ -52,6 +51,8 @@ type t =
   | Builtin_unknown of string
   | Projection_missing of string
   | Collection_function of string
+  | Identities_read of string
+  | Identity_field of string
   | Scalar_input of string
   | Function_unknown
   | Many_whole_argument
@@ -100,7 +101,13 @@ type t =
   | Unknown_input of string
   | Cycle
   | Broadcast_cannot_drive of string
-  | Parallel_vary of string
+  | Parallel_vary of {
+      operation : string;
+      first : string;
+      first_dims : string list;
+      other : string;
+      other_dims : string list;
+    }
   | Parallel_dimensions of string
   | Declaration_type_variable of string
   | Declared_dimensions of string
@@ -191,6 +198,8 @@ type t =
   | View_member_outside of { view : string; member : string; path : string }
   | Inside_output_folder of { product : string; folder : string; path : string }
   | Review_unknown of string
+  | Flag_unknown of string
+  | Identities_argument of { port : string; identities : bool }
   | Review_evidence_unknown of { product : string; evidence : string }
   | Review_evidence_dimension of { product : string; evidence : string; dimension : string }
   | Review_dependency_cycle of string list
@@ -202,6 +211,8 @@ type t =
   | Exclusion_matches_nothing of string
   | Requirement_failed of { rule : string; group : string; found : string }
   | Review_arguments of string
+  | Flag_arguments of string
+  | Recipe_flag_unknown of string
   | Recipe_review_unknown of string
   | Recipe_review_twice of string
 
@@ -220,7 +231,6 @@ let dropped product = function
 let not_implemented feature = feature ^ " not implemented in the compiler experiment"
 
 let parts = function
-  | Usage text -> ("usage", text)
   | File_failed message -> ("file", message)
   | Syntax (subject, problem) -> (subject, Diagnostics.render_problem problem)
   | Not_implemented (subject, feature) -> (subject, not_implemented feature)
@@ -230,7 +240,10 @@ let parts = function
   | Inventory_unsupported ->
       ("inventory", "the experiment accepts roots and a flat sources: section of identities")
   | Directory_twice name -> (name, "directory is declared both in pipeline and on command line")
-  | Discovery_needs_root -> ("root", "source discovery needs a root directory")
+  | Discovery_needs_root ->
+      ( "root",
+        "the pipeline names no dataset root; give `--root DIR`, add a `root:` line to the \
+         pipeline, or plan it from a recipe" )
   | Pipeline_and_recipe name -> ("recipe", name ^ " is declared in both pipeline and recipe")
   | Recipe_field_twice name -> ("recipe", name ^ " is declared twice")
   | Recipe_field_empty name -> ("recipe", name ^ " needs a value")
@@ -276,7 +289,12 @@ let parts = function
   | Import_missing name -> (name, "selected import does not exist")
   | Import_collision name -> (name, "import collides with an existing definition")
   | Import_cycle path -> (path, "import cycle")
-  | Read_failed { path; message } -> (path, message)
+  | Read_failed { path; message } ->
+      let prefix = path ^ ": " in
+      ( path,
+        if String.starts_with ~prefix message then
+          String.sub message (String.length prefix) (String.length message - String.length prefix)
+        else message )
   | Verify_names_inputs -> ("verify", "verify commands may name only input ports")
   | Property_on_input name -> (name, "path properties belong to output ports")
   | Stem_needs_extension name -> (name, "stem and prefix require a declared extension")
@@ -285,6 +303,12 @@ let parts = function
   | Builtin_unknown name -> (name, "unsupported command built-in")
   | Projection_missing name -> (name, "input lacks the projected dimension")
   | Collection_function name -> (name, "join and list require a many input")
+  | Identities_read name ->
+      ( name,
+        "an identity port has no files: read it with JOIN(VALUE(" ^ name
+        ^ ", dim: ...)), JOIN(REASON(" ^ name ^ ")), JOIN(STATUS(" ^ name ^ ")), JOIN(AT(" ^ name
+        ^ ")) or LIST(" ^ name ^ ")" )
+  | Identity_field name -> (name, "REASON, STATUS and AT read an identity port, which this is not")
   | Scalar_input name -> (name, "scalar requires one input file")
   | Function_unknown -> ("command", "unknown command function")
   | Many_whole_argument -> ("command", "a many placeholder must fill an unquoted whole argument")
@@ -357,7 +381,14 @@ let parts = function
   | Unknown_input name -> (name, "unknown input product")
   | Cycle -> ("pipeline", "product dependencies contain a cycle")
   | Broadcast_cannot_drive name -> (name, "a broadcast input cannot drive the call")
-  | Parallel_vary name -> (name, "parallel MANY inputs need the same vary:")
+  | Parallel_vary { operation; first; first_dims; other; other_dims } ->
+      let shown dims = "[" ^ String.concat ", " dims ^ "]" in
+      ( operation,
+        Printf.sprintf
+          "`%s` and `%s` are collected over different dimensions, %s and %s, so their members \
+           cannot be paired; give both the same `vary:`, or collect one in a product of its own \
+           and pass that"
+          first other (shown first_dims) (shown other_dims) )
   | Parallel_dimensions name -> (name, "parallel collections require the same dimensions")
   | Declaration_type_variable name -> (name, "a product declaration cannot contain type variables")
   | Declared_dimensions name -> (name, "declared dimensions differ from the call")
@@ -550,7 +581,13 @@ let parts = function
       ("recipe", Printf.sprintf "`%s` fails for [%s], which has %s" rule group found)
   | Screen_unknown name -> (name, "unknown screen")
   | Review_unknown name ->
-      (name, "unknown review: declare it with `review " ^ name ^ "` in the pipeline")
+      (name, "unknown review: declare it with `review: " ^ name ^ "` in the pipeline")
+  | Flag_unknown name -> (name, "unknown flag: declare it with `flag: " ^ name ^ "` in the pipeline")
+  | Identities_argument { port; identities = true } ->
+      (port, "this port takes identities: pass `IDENTITIES(product)`, which may carry a selection")
+  | Identities_argument { port; identities = false } ->
+      ( port,
+        "`IDENTITIES(...)` passes identities, but this port takes files; pass the product itself" )
   | Review_evidence_unknown { product; evidence } ->
       (product, "unknown evidence product `" ^ evidence ^ "`")
   | Review_evidence_dimension { product; evidence; dimension } ->
@@ -560,6 +597,8 @@ let parts = function
   | Review_evidence_missing { product; evidence } ->
       (product, "has no matching evidence from `" ^ evidence ^ "`")
   | Review_arguments name -> (name, "a review takes no arguments: write `" ^ name ^ "`")
+  | Flag_arguments name -> (name, "a flag takes no arguments: write `" ^ name ^ "`")
+  | Recipe_flag_unknown name -> (name, "the recipe names a flag the pipeline does not declare")
   | Recipe_review_unknown name -> (name, "the recipe names a review the pipeline does not declare")
   | Recipe_review_twice name -> (name, "the recipe gives this review's file twice")
   | Inside_output_folder { product; folder; path } ->

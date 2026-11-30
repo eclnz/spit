@@ -136,7 +136,7 @@ let implementations problems declarations operations names =
   in
   (commands, verifies, calculations)
 
-let is_folder = function Folder | Folder_from _ -> true | File _ | View -> false
+let is_folder = function Folder | Folder_from _ -> true | File _ | View | Identities -> false
 
 type context = {
   strict : bool;
@@ -306,9 +306,11 @@ let get ctx id =
   | Some product -> product
   | None -> invalid_arg "dependency order supplies each input product"
 
-let driver name (params : param array) selections =
+let driver symbols names name (params : param array) selections =
   let indices = List.init (Array.length params) Fun.id in
-  let many = List.filter (fun i -> params.(i).many) indices in
+  let many =
+    List.filter (fun i -> params.(i).many && params.(i).representation <> Identities) indices
+  in
   let candidates = List.filter (fun i -> Array.length selections.(i).each = 0) indices in
   let chosen =
     match (many, candidates) with
@@ -333,7 +335,19 @@ let driver name (params : param array) selections =
     read_list
       (fun i ->
         if List.sort compare (Array.to_list selections.(i).varying) <> List.sort compare varied then
-          error (Problem.Parallel_vary name)
+          let dims index =
+            List.map (symbol_text symbols) (Array.to_list selections.(index).varying)
+          in
+          let first = List.hd many in
+          error
+            (Problem.Parallel_vary
+               {
+                 operation = name;
+                 first = names.(first);
+                 first_dims = dims first;
+                 other = names.(i);
+                 other_dims = dims i;
+               })
         else if
           List.sort compare (Array.to_list selections.(i).effective)
           <> List.sort compare (Array.to_list selections.(Option.get chosen).effective)
@@ -440,14 +454,19 @@ let check_step ctx (raw : raw_step) =
               File (Some (Option.value ext ~default:(Replace "")))
           | shape -> shape
         in
+        let identities = params.(i).representation = Identities in
         let matches =
           match (params.(i).representation, actual) with
+          | Identities, _ -> true
           | File (Some _), File (Some (Replace found)) -> List.mem found params.(i).extensions
           | File (Some expected), File (Some found) -> expected = found
           | Folder, (Folder | Folder_from _) | View, View -> true
           | _ -> false
         in
-        if matches then Ok ()
+        if identities <> (args.(i).identities <> None) then
+          error ~span:args.(i).artifact_span
+            (Problem.Identities_argument { port = params.(i).name; identities })
+        else if matches then Ok ()
         else
           error ~span:args.(i).artifact_span
             (Problem.Syntax
@@ -463,8 +482,12 @@ let check_step ctx (raw : raw_step) =
       indices
   in
   let selections = Array.of_list selections in
-  let* driver, varying = driver name params selections in
   let names = Array.map (fun (a : arg) -> ref_name a.artifact) args in
+  let* driver, varying =
+    Result.map_error
+      (fun (e : error) -> if e.span = None then { e with span = Some raw.call.callee_span } else e)
+      (driver ctx.symbols names name params selections)
+  in
   let* dims = Selection.dimensions ctx.symbols names !(ctx.dimension_order) selections driver in
   let substitutions = Hashtbl.create 8 in
   let* _ =

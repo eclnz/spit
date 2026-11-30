@@ -48,7 +48,7 @@ class ContentTests(unittest.TestCase):
             touch(root / "source.txt")
             decisions = plan(dag, state_at(root))
             self.assertEqual([d.status for d in decisions], [Status.RUN, Status.MAYBE])
-            self.assertEqual(decisions[0].cause, Cause(Why.INPUT_CHANGED))
+            self.assertEqual(decisions[0].cause, Cause(Why.INPUT_CHANGED, ("source.txt",)))
 
     def test_touched_output_is_current_but_an_edited_one_is_not(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -46,7 +46,7 @@ let empty_exports () =
     types = Hashtbl.create 8;
   }
 
-let gate_name = function Check t | Screen t -> t.name | Review name -> name
+let gate_name = function Check t | Screen t -> t.name | Review name | Flag name -> name
 
 let own_exports prefix pipeline =
   let exports = empty_exports () in
@@ -245,7 +245,7 @@ let read_unit state path display location =
     List.iter
       (fun (d : diagnostic) ->
         state.syntax :=
-          { span = Some d.span; file = None; problem = Problem.Syntax (path, d.problem) }
+          { span = Some d.span; file = Some path; problem = Problem.Syntax (path, d.problem) }
           :: !(state.syntax))
       diagnostics;
     let prefix =

@@ -99,19 +99,19 @@ class OutputTests(unittest.TestCase):
     def test_a_failure_is_reported_once_with_what_it_held_up(self):
         data = sample(self.root)
         data["jobs"][0]["commands"][0]["command"][2] = [FAILS]
-        code, _, err = call("run", self.write(data))
+        code, out, err = call("run", self.write(data))
         self.assertEqual(code, 1)
         self.assertIn("[1] failed: command exited with status 3", err)
         self.assertIn("[1] held up 1 other job", err)
         self.assertNotIn("[2] failed", err)
-        self.assertIn("0 done, 0 checked, 1 failed, 1 not run (an upstream job failed), 0 current, 0 blocked", err)
+        self.assertIn("0 done, 0 checked, 1 failed, 1 not run (an upstream job failed), 0 current, 0 blocked", out)
 
     def test_identical_failures_are_grouped(self):
         jobs = [named(job_entry(n, ["source.txt"], f"out{n}.txt", FAILS), "import") for n in (1, 2, 3)]
-        code, _, err = call("run", self.write(document(self.root, jobs, ["source.txt"])))
+        code, out, err = call("run", self.write(document(self.root, jobs, ["source.txt"])))
         self.assertEqual(err.count("last lines of"), 1)
         self.assertIn("[1] the same failure in 2 other jobs: 2, 3", err)
-        self.assertIn("3 failed", err)
+        self.assertIn("3 failed", out)
 
     def test_failures_that_ran_for_different_reasons_are_grouped(self):
         script = (
@@ -154,13 +154,12 @@ class OutputTests(unittest.TestCase):
     def test_run_starts_nothing_while_a_job_is_blocked(self):
         code, out, err = call("run", self.write(self.blocked_chain()))
         self.assertEqual(code, 1)
+        self.assertEqual(out, "")
         self.assertEqual(
-            out,
+            err,
             "2 jobs can start, 4 jobs are blocked\n"
-            f"blocked: tool x2: program not found: {MISSING} (2 more depend on them)\n",
-        )
-        self.assertEqual(
-            err, "nothing was run: 4 jobs are blocked. Fix the cause, or pass --partial to run the jobs that are not.\n"
+            f"blocked: tool x2: program not found: {MISSING} (2 more depend on them)\n"
+            "nothing was run: 4 jobs are blocked. Fix the cause, or pass --partial to run the jobs that are not.\n",
         )
         self.assertFalse((self.root / "a.txt").exists())
         self.assertEqual([path.name for path in (self.root / ".spit-bash/runs").glob("*/jobs")], [])
@@ -268,7 +267,7 @@ class Scenario:
             ("plan",),
             ("plan", "--verbose"),
             ("plan", "--json"),
-            ("explain", str(self.explained)),
+            ("explain", "--job", str(self.explained)),
             RUN,
             (*RUN, "--verbose"),
             *self.extra,
@@ -282,7 +281,7 @@ SCENARIOS = {
     "failed": Scenario(failing, False, None, 1),
     "cutoff": Scenario(chain, True, edit_source, 2),
     "checks_only": Scenario(sample, True, add_check, 1),
-    "moved": Scenario(sample, True, move_output, 2, ("--move-files",)),
+    "moved": Scenario(sample, True, move_output, 2, extra=(("move",),)),
 }
 
 
@@ -301,7 +300,7 @@ def scenario_output(scenario):
             if scenario.change is not None:
                 scenario.change(root, data)
                 dag.write_text(json.dumps(portable(data)))
-            head = 2 if command[0] == "explain" else 1
+            head = 1
             argv = [*command[:head], "jobs.spitdag", *command[head:], *scenario.flags]
             code, out, err = call(*[str(dag) if part == "jobs.spitdag" else part for part in argv])
             sections.append(

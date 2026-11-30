@@ -174,7 +174,7 @@ let render_values state dims values =
 let defers_missing state =
   state.checked.reviews <> []
   || List.exists
-       (function Review _ | Screen _ -> true | Check _ -> false)
+       (function Review _ | Flag _ | Screen _ -> true | Check _ -> false)
        state.checked.pipeline.syntax.gates
 
 let matching_inputs state inputs entities =
@@ -186,13 +186,17 @@ let matching_inputs state inputs entities =
         let at = render_values state (Array.to_list dims) key in
         let port_name = inputs.params.(port).name in
         match Hashtbl.find_opt inputs.indexes.(port) key with
+        | None when inputs.params.(port).representation = Identities -> Ok [||]
         | None ->
             error
               (Problem.Missing_input
                  { port = port_name; operation = inputs.step.operation.name; at })
         | Some ids when (not inputs.params.(port).many) && List.length ids <> 1 ->
             error (Problem.Ambiguous_input { port = port_name; count = List.length ids; at })
-        | Some ids when inputs.params.(port).many && List.length ids < inputs.step.minimum ->
+        | Some ids
+          when inputs.params.(port).many
+               && inputs.params.(port).representation <> Identities
+               && List.length ids < inputs.step.minimum ->
             error
               (Problem.Below_minimum
                  { port = port_name; at; count = List.length ids; minimum = inputs.step.minimum })
@@ -203,7 +207,9 @@ let matching_inputs state inputs entities =
 
 let align_members state inputs values =
   let many =
-    List.filter (fun i -> inputs.params.(i).many) (List.init (Array.length inputs.params) Fun.id)
+    List.filter
+      (fun i -> inputs.params.(i).many && inputs.params.(i).representation <> Identities)
+      (List.init (Array.length inputs.params) Fun.id)
   in
   let members port =
     let+ keys =

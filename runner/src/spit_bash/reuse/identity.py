@@ -16,6 +16,7 @@ from ..schema import (
     CommandPart,
     DirPart,
     HerePart,
+    IdentityPart,
     JoinedValuesPart,
     JoinPart,
     ListPart,
@@ -24,6 +25,7 @@ from ..schema import (
     ScalarPart,
     SpitJob,
     StemPart,
+    TablePart,
 )
 
 
@@ -89,8 +91,10 @@ def _parts(item: SpitJob, slots: dict[str, str], filtered: bool = False) -> dict
                 return ["calculate", identify(calculation, inputs)]
             case HerePart(here=here):
                 return ["here", here]
-            case MemberPart() | JoinedValuesPart():
-                raise AssertionError("gates resolve a job's member parts before it is identified")
+            case TablePart(table=rows):
+                return ["table", rows]
+            case MemberPart() | JoinedValuesPart() | IdentityPart():
+                raise AssertionError("gates resolve a job's member and identity parts before it is identified")
 
     def command(arguments: Command) -> list:
         return [[part(value) for value in argument] for argument in arguments]

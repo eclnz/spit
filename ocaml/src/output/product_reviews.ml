@@ -45,6 +45,7 @@ let bind resolved files used artifact_json =
           (Object
              [
                ("name", Text candidate.name);
+               ("kind", Text "review");
                ("file", option str (List.assoc_opt candidate.name files));
                ( "dimensions",
                  strings (Array.to_list (Array.map (symbol_text checked.symbols) candidate.dims)) );

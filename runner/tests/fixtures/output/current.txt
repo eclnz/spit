@@ -43,7 +43,7 @@ exit 0
 }
 --- stderr
 
-$ spit-bash explain 2 jobs.spitdag
+$ spit-bash explain jobs.spitdag --job 2
 exit 0
 --- stdout
 Job 2: op2
@@ -60,15 +60,15 @@ Job 2: op2
 $ spit-bash run jobs.spitdag --cores 1
 exit 0
 --- stdout
-all 2 jobs are current
---- stderr
 0 done, 0 checked, 0 failed, 2 current, 0 blocked
+--- stderr
+all 2 jobs are current
 
 $ spit-bash run jobs.spitdag --cores 1 --verbose
 exit 0
 --- stdout
+0 done, 0 checked, 0 failed, 2 current, 0 blocked
+--- stderr
 all 2 jobs are current
 [1] current op1: current
 [2] current op2: current
---- stderr
-0 done, 0 checked, 0 failed, 2 current, 0 blocked

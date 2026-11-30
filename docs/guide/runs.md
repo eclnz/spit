@@ -1,28 +1,28 @@
 # Runs
 
-`spit-bash` executes a saved plan locally or through Slurm. Inspect a plan before running it:
+`spit-bash` executes a saved DAG locally or through Slurm. Ask it for a plan before running it:
 
 ```sh
 spit-bash plan /tmp/weather.spitdag --verbose
 spit-bash run /tmp/weather.spitdag -j 4
-spit-bash explain 1 /tmp/weather.spitdag
+spit-bash explain /tmp/weather.spitdag --job 1
 ```
 
-These commands use the plan saved in [Plans](plans.md). The runner also accepts a recipe or pipeline and asks `spit dag` to compile it, so those inputs need `spit` on `PATH`. Use a saved DAG when handing a plan to another machine. The [runner reference](https://github.com/eclnz/spit/blob/dev/runner/README.md) covers the full option set.
+These commands use the DAG saved in [The DAG](plans.md). The runner also accepts a recipe or pipeline and asks `spit dag` to compile it, so those inputs need `spit` on `PATH`. Use a saved DAG when handing the work to another machine. The [runner reference](https://github.com/eclnz/spit/blob/dev/runner/README.md) covers the full option set.
 
 ## Run inspection
 
-`plan` executes no jobs. `--verbose` lists each job's status and reason. `explain ID` shows a particular job's decision, recorded work and differing inputs or outputs. Job numbers come from the saved DAG.
+`plan` executes no jobs. `--verbose` lists each job's status and reason. `explain` shows one job's decision, recorded work and differing inputs or outputs: choose it with `--product`, `--entity` and `--stage`, as for the other commands, or by its number with `--job ID`. Job numbers come from the saved DAG.
 
 - `ready`: the job can start.
 - `waits`: an upstream job must finish first.
 - `may run`: the decision depends on whether an upstream output changes.
 - `current`: existing work can be reused.
 - `check`: only checks changed, so existing outputs can be checked again.
-- `place`: valid existing outputs can be moved with `--move-files`.
+- `place`: valid existing outputs at old paths can be moved with `spit-bash move`.
 - `blocked`: an external prerequisite is unavailable.
 
-Review summaries identify rejected or pending artifacts separately from failed jobs. `plan --json` supplies decisions in a machine-readable report.
+Review summaries identify rejected or pending artifacts separately from failed jobs. `plan --json` supplies decisions in a machine-readable report, and `run --json` the outcome of each job.
 
 ## Rerun decisions
 
@@ -69,7 +69,7 @@ For Slurm, use `--executor slurm --profile cluster.toml`. The [cluster instructi
 
 Commands run from the output root. The runner creates output directories, runs input checks and `verify`, executes commands, then checks that every declared output exists and passes its output checks. Seeded folders start as copies of their specified input.
 
-A missing program, source or required script blocks work. On a saved DAG, `run --partial` runs unblocked work and still reports blocked jobs. With recipe or pipeline input it also requests partial compilation, which the current compiler does not support; use a saved DAG for this execution option.
+A missing program, source or required script blocks work. On a saved DAG, `run --partial` runs unblocked work and still reports blocked jobs. SPIT still resolves the whole dataset.
 
 If a command fails, downstream jobs do not start. Failed attempts normally remove their new declared outputs and restore the prior copies. Failure before command execution leaves existing outputs in place. Use `--keep-failed` to inspect files from a failed command, and consult its log before retrying.
 
@@ -81,8 +81,8 @@ Exit status `0` means executed work succeeded; review holds can still remain. St
 
 The record identifies work by its products and dimension values. Paths can change while work remains reusable:
 
-- `plan --move-files --verbose` previews valid output moves; `run --move-files` performs them without overwriting destinations. Anchored operations rerun when paths change.
-- `adopt` records existing inputs and outputs without executing the command. Use it only for results known to match the planned work.
+- `move` moves outputs whose path rules changed to their new paths, running no job; `run` starts nothing until they are moved, or makes them again with `--no-move`. Moves never overwrite a destination. Anchored operations rerun when paths change.
+- `adopt` records existing inputs and outputs without executing the command. Use it only for results known to match the work in the DAG.
 - `accept-tools` accepts a tool-identity change for otherwise matching recorded work. Use it only when that change should preserve existing results.
 
 These commands take the same recipe, pipeline or saved DAG as `plan` and `run`.
@@ -92,8 +92,9 @@ These commands take the same recipe, pipeline or saved DAG as `plan` and `run`.
 Each run keeps its plan, logs, summary and replaced outputs under `.spit-bash/runs/`. `log` finds job logs; `explain` identifies the record behind a current output.
 
 - `restore --run RUN` restores that run's replaced outputs and records, keeping the displaced state in a new run.
-- `prune --keep-runs N` removes older run history while retaining logs needed by current outputs.
-- `clean DAG FOLDER` previews paths the DAG does not explain. It deletes only with `--yes`. Use an output-only folder; a source-containing folder is refused.
+- `prune` removes older run history, keeping the newest 5 runs or `--keep-runs N`, while retaining logs needed by current outputs.
+- `clean DAG` previews paths under the output root, or `--folder DIR`, that the DAG does not explain. It deletes only with `--yes`. A folder that holds a source is refused.
 - `run --no-keep-replaced` avoids retaining replaced output copies.
+- `run --remove-leftovers` deletes outputs at paths the pipeline no longer writes, when they are as the run that made them left them.
 
 Use one record directory per output root and one active run per record. The runner locks its record to prevent concurrent updates.

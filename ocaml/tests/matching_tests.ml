@@ -398,7 +398,22 @@ let tests =
        source slope: FILE(Slope, ext: \".txt\", dims: [region, tile])\n\
       \    path: \"slope/{region}/{tile}\"\n\
        product summary: table(height[vary: [tile]], slope[vary: [region, tile]])\n"
-      [ (Check, [ problems [ Problem.Parallel_vary "table" ] ]) ];
+      [
+        ( Check,
+          [
+            problems
+              [
+                Problem.Parallel_vary
+                  {
+                    operation = "table";
+                    first = "height";
+                    first_dims = [ "tile" ];
+                    other = "slope";
+                    other_dims = [ "region"; "tile" ];
+                  };
+              ];
+          ] );
+      ];
     test
       ~sources:
         [

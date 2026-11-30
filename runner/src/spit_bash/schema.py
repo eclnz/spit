@@ -5,7 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, JsonValue, model_validator
 
-VERSION = 19
+VERSION = 20
+READ = (18, 19, VERSION)
 
 
 class SchemaModel(BaseModel):
@@ -108,8 +109,31 @@ class CalculatePart(SchemaModel):
     calculate: JsonValue
 
 
+class DimensionField(SchemaModel):
+    dim: NonEmpty
+
+
+class IdentityPart(SchemaModel):
+    identities: NonEmpty
+    join: DimensionField | Literal["reason", "status", "at"] | None = None
+    separator: str | None = None
+    list: bool | None = None
+
+    @model_validator(mode="after")
+    def _one(self) -> IdentityPart:
+        if (self.join is None) == (self.list is None) or (self.join is not None) != (self.separator is not None):
+            raise ValueError("an identities part either joins a field with a separator or is a list")
+        return self
+
+
+class TablePart(SchemaModel):
+    table: list[list[str]]
+
+
 CommandPart = (
     CalculatePart
+    | IdentityPart
+    | TablePart
     | MemberPart
     | JoinedValuesPart
     | str
@@ -217,6 +241,7 @@ class ReviewTarget(SchemaModel):
 
 class Review(SchemaModel):
     name: NonEmpty
+    kind: Literal["review", "flag"] = "review"
     file: NonEmpty | None
     dimensions: list[NonEmpty]
     targets: list[ReviewTarget]
@@ -242,11 +267,19 @@ class MissingInput(SchemaModel):
     member: list[str] | None
 
 
+class IdentityPort(SchemaModel):
+    product: NonEmpty
+    status: Literal["kept", "dropped"] | None
+    dimensions: list[NonEmpty]
+    members: list[Artifact]
+
+
 class SpitJob(SchemaModel):
     id: JobId
     operation: NonEmpty
     stage: list[str]
     inputs: dict[NonEmpty, list[Artifact]]
+    identities: dict[NonEmpty, IdentityPort] = Field(default_factory=dict)
     outputs: Annotated[dict[NonEmpty, Artifact], Field(min_length=1)]
     seed_folders: dict[NonEmpty, NonEmpty] | None = None
     collection: Collection | None = None
@@ -286,10 +319,10 @@ class SpitDag(SchemaModel):
     @classmethod
     def _version(cls, data: object) -> object:
         version = data.get("version") if isinstance(data, dict) else None
-        if version not in (18, VERSION):
+        if version not in READ:
             raise ValueError(
-                f"spit-bash reads versions 18 and {VERSION} of the DAG format, not {version}; "
-                f"use a spit and spit-bash that match"
+                f"spit-bash reads versions {', '.join(map(str, READ[:-1]))} and {VERSION} of the DAG format, "
+                f"not {version}; use a spit and spit-bash that match"
             )
         return data
 
@@ -297,6 +330,6 @@ class SpitDag(SchemaModel):
     def _review_evidence(self) -> SpitDag:
         for review in self.reviews:
             for target in review.targets:
-                if target.evidence is not None and (self.version != VERSION or target.input is not None):
-                    raise ValueError("review evidence requires a product-wide target and DAG version 19")
+                if target.evidence is not None and (self.version < 19 or target.input is not None):
+                    raise ValueError("review evidence requires a product-wide target and DAG version 19 or later")
         return self

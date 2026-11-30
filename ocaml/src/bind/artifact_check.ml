@@ -116,7 +116,9 @@ let bind resolved paths (job : job) =
             (Array.to_list ids)
         in
         Ok (List.concat checks))
-      (List.combine operation.params (Array.to_list job.inputs))
+      (List.filter
+         (fun ((param : param), _) -> param.representation <> Identities)
+         (List.combine operation.params (Array.to_list job.inputs)))
   in
   let+ outputs =
     read_list
@@ -169,7 +171,9 @@ let screens resolved paths (job : job) =
             (Array.to_list ids)
         in
         List.concat found)
-      (List.combine operation.params (Array.to_list job.inputs))
+      (List.filter
+         (fun ((param : param), _) -> param.representation <> Identities)
+         (List.combine operation.params (Array.to_list job.inputs)))
   in
   let+ outputs =
     read_list

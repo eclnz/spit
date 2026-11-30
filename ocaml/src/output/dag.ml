@@ -46,7 +46,8 @@ let artifact_json with_ids resolved paths id =
             (match product.shape with
             | File _ -> "file"
             | Folder | Folder_from _ -> "folder"
-            | View -> "directory_view") );
+            | View -> "directory_view"
+            | Identities -> invalid_arg "the schema gives identities to input ports only") );
       ]
     @
     if view then
@@ -72,7 +73,11 @@ let collection_json resolved (step : step) params =
           [
             ( "ports",
               List
-                (Array.to_list (Array.mapi (fun i (p : param) -> (i, p.many)) params)
+                (Array.to_list
+                   (Array.mapi
+                      (fun i (p : param) ->
+                        (Command.file_port params i, p.many && p.representation <> Identities))
+                      params)
                 |> List.filter_map (fun (i, many) -> if many then Some (Number i) else None)) );
             ( "varied",
               strings
@@ -124,13 +129,41 @@ let job_json provenance with_ids resolved paths dependents (job : job) commands 
   let step = resolved.checked.steps.(job.step) in
   let params = Array.of_list step.operation.params
   and outputs = Array.of_list step.operation.outputs in
+  let ports =
+    Array.to_list (Array.mapi (fun i ids -> (i, params.(i), step.args.(i), ids)) job.inputs)
+  in
   let inputs =
-    Array.to_list
-      (Array.mapi
-         (fun i ids ->
-           let value = list (artifact_json with_ids resolved paths) (Array.to_list ids) in
-           (params.(i).name, value))
-         job.inputs)
+    List.filter_map
+      (fun (_, (param : param), _, ids) ->
+        if param.representation = Identities then None
+        else Some (param.name, list (artifact_json with_ids resolved paths) (Array.to_list ids)))
+      ports
+  in
+  let identities =
+    List.filter_map
+      (fun (index, (param : param), (arg : arg), ids) ->
+        if param.representation <> Identities then None
+        else
+          let product = Data.product resolved.checked step.inputs.(index) in
+          let status =
+            match arg.identities with
+            | Some (Some Kept) -> Text "kept"
+            | Some (Some Dropped) -> Text "dropped"
+            | Some None | None -> Null
+          in
+          Some
+            ( param.name,
+              Object
+                [
+                  ("product", Text product.name);
+                  ("status", status);
+                  ( "dimensions",
+                    strings
+                      (Array.to_list
+                         (Array.map (symbol_text resolved.checked.symbols) product.dims)) );
+                  ("members", list (artifact_json with_ids resolved paths) (Array.to_list ids));
+                ] ))
+      ports
   in
   let output_fields =
     Array.to_list
@@ -145,6 +178,7 @@ let job_json provenance with_ids resolved paths dependents (job : job) commands 
        ("stage", strings step.stage);
        ("origin", provenance.Provenance.origins.(job.step));
        ("inputs", Object inputs);
+       ("identities", Object identities);
        ("outputs", Object output_fields);
        ("depends_on", list (fun id -> Number (Job_id.number id)) job.depends_on);
        ( "dependents",
@@ -231,34 +265,37 @@ let dependents resolved =
     resolved.jobs;
   dependents
 
-let review_targets resolved name =
+let review_targets resolved kind name =
   let found = ref [] in
   let add target = if not (List.mem target !found) then found := target :: !found in
   let reviewed settings applies =
     List.exists
       (fun (used : gate_use) -> ref_name used.gate = name)
-      (Artifact_check.uses ~kind:Gate_kind.Review settings applies)
+      (Artifact_check.uses ~kind settings applies)
   in
   Array.iter
     (fun (job : job) ->
       let step = resolved.checked.steps.(job.step) in
       let operation = step.operation in
+      let params = Array.of_list operation.params in
       List.iteri
-        (fun port ((param : param), ids) ->
-          Array.iter
-            (fun id ->
-              let product = Data.product resolved.checked (Data.artifact resolved id).product in
-              if
-                reviewed product.settings (function
-                  | Named_artifact target -> target = product.name
-                  | _ -> false)
-              then add (id, None);
-              if
-                reviewed step.settings (function
-                  | Input_of (target, input) -> target = operation.name && input = param.name
-                  | _ -> false)
-              then add (id, Some (job.id, port)))
-            ids)
+        (fun index ((param : param), ids) ->
+          let port = Command.file_port params index in
+          if param.representation <> Identities then
+            Array.iter
+              (fun id ->
+                let product = Data.product resolved.checked (Data.artifact resolved id).product in
+                if
+                  reviewed product.settings (function
+                    | Named_artifact target -> target = product.name
+                    | _ -> false)
+                then add (id, None);
+                if
+                  reviewed step.settings (function
+                    | Input_of (target, input) -> target = operation.name && input = param.name
+                    | _ -> false)
+                then add (id, Some (job.id, port)))
+              ids)
         (List.combine operation.params (Array.to_list job.inputs));
       List.iter
         (fun ((output : output), id) ->
@@ -274,8 +311,8 @@ let review_targets resolved name =
     resolved.jobs;
   List.rev !found
 
-let review_json with_ids resolved paths files name =
-  let targets = review_targets resolved name in
+let review_json with_ids resolved paths files (kind, name) =
+  let targets = review_targets resolved kind name in
   let dims id = (Data.product resolved.checked (Data.artifact resolved id).product).dims in
   let dimensions =
     match targets with
@@ -288,6 +325,7 @@ let review_json with_ids resolved paths files name =
   Object
     [
       ("name", Text name);
+      ("kind", Text (gate_word kind));
       ("file", option str (List.assoc_opt name files));
       ("dimensions", strings (List.map (symbol_text resolved.checked.symbols) dimensions));
       ( "targets",
@@ -330,7 +368,7 @@ let write ?(tools = []) ?(reviews = []) ?(removed = []) resolved paths ~root ~ou
         &&
         match (Data.product resolved.checked artifact.product).shape with
         | Folder | Folder_from _ -> true
-        | File _ | View -> false)
+        | File _ | View | Identities -> false)
       all
   in
   let* _ =
@@ -442,7 +480,7 @@ let write ?(tools = []) ?(reviews = []) ?(removed = []) resolved paths ~root ~ou
   Ok
     (Object
        [
-         ("version", Number 19);
+         ("version", Number 20);
          ("generator", Object [ ("name", Text "spit"); ("version", Text Version.value) ]);
          ("root", option str root);
          ("output_root", option str output_root);
@@ -459,7 +497,10 @@ let write ?(tools = []) ?(reviews = []) ?(removed = []) resolved paths ~root ~ou
              (List.map
                 (review_json with_ids resolved paths reviews)
                 (List.filter_map
-                   (function Review name -> Some name | _ -> None)
+                   (function
+                     | Review name -> Some (Gate_kind.Review, name)
+                     | Flag name -> Some (Gate_kind.Flag, name)
+                     | Check _ | Screen _ -> None)
                    resolved.checked.pipeline.syntax.gates)
              @ product_reviews) );
          ( "pipeline_files",

@@ -170,6 +170,12 @@ let rec extension ?(list = false) value =
       | _ -> require value "expected an extension such as \".csv\" or \".nii.gz\"")
 
 let rec descriptor context value =
+  match value.node with
+  | Name "IDENTITIES" ->
+      if context <> `Input then require value "IDENTITIES is only valid on input ports"
+  | _ -> called_descriptor context value
+
+and called_descriptor context value =
   let name, args = call value in
   if name = "MANY" then (
     if context <> `Input then require value "MANY is only valid on input ports";
@@ -185,10 +191,10 @@ let rec descriptor context value =
   else
     let parameters =
       match name with
-      | "FILE" -> [ "type"; "ext"; "dims"; "under"; "check"; "screen"; "review" ]
-      | "FOLDER" -> [ "type"; "dims"; "seed"; "check"; "screen"; "review" ]
+      | "FILE" -> [ "type"; "ext"; "dims"; "under"; "check"; "screen"; "review"; "flag" ]
+      | "FOLDER" -> [ "type"; "dims"; "seed"; "check"; "screen"; "review"; "flag" ]
       | "VIEW" -> [ "type" ]
-      | _ -> require value "expected FILE(...), FOLDER(...) or VIEW(...)"
+      | _ -> require value "expected FILE(...), FOLDER(...), VIEW(...) or IDENTITIES"
     in
     if context = `Source && name = "VIEW" then require value "a source cannot be a VIEW";
     let fields = bind value.span parameters args in
@@ -196,7 +202,7 @@ let rec descriptor context value =
     optional "ext" (extension ~list:(context = `Input)) fields;
     if name = "FILE" && context <> `Output && not (List.mem_assoc "ext" fields) then
       require value "file sources and input ports must state their extension explicitly";
-    List.iter (fun key -> optional key gates fields) [ "check"; "screen"; "review" ];
+    List.iter (fun key -> optional key gates fields) [ "check"; "screen"; "review"; "flag" ];
     optional "dims"
       (fun v ->
         if context <> `Source then require v "dimensions belong to sources or products, not ports";
@@ -215,8 +221,20 @@ let rec descriptor context value =
 
 let selection_keys = [ "vary"; "each"; "same"; "where"; "first"; "last" ]
 
-let selection value =
+let rec selection value =
   match value.node with
+  | Call ({ node = Name "IDENTITIES"; _ }, args) ->
+      let fields = bind value.span [ "of"; "status" ] args in
+      let inner = required value.span "of" fields in
+      (match inner.node with
+      | Call _ -> require inner "IDENTITIES takes a source or product, with any selection"
+      | _ -> selection inner);
+      optional "status"
+        (fun v ->
+          match name_value v with
+          | "kept" | "dropped" -> ()
+          | _ -> require v "an identity port's status is `kept` or `dropped`")
+        fields
   | Name _ -> ()
   | Select ({ node = Name _; _ }, fields) ->
       unique (List.map fst fields);
@@ -388,7 +406,7 @@ let artifact_child entry =
   | "type" -> type_value value
   | "dims" -> each_name value
   | "review" -> ( match value.node with Boolean true -> () | _ -> each_name value)
-  | "check" | "screen" -> gates value
+  | "check" | "screen" | "flag" -> gates value
   | _ -> fail entry.span "unknown artifact setting"
 
 let default_setting entry =
@@ -401,7 +419,7 @@ let default_setting entry =
     | "path" -> path value
     | "ext" -> extension value
     | "entities" -> entity_format value
-    | "check" | "screen" | "review" -> gates value
+    | "check" | "screen" | "review" | "flag" -> gates value
     | "uses" -> tools value
     | "anchored" -> ignore (bool_value value)
     | "cores" -> if integer value < 1 then require value "cores is a positive whole number"
@@ -445,7 +463,7 @@ let rec pipeline context entry =
         if String.uppercase_ascii callee = callee then
           fail entry.span "a product calls a user operation";
         List.iter (fun (a : argument) -> selection a.value) args;
-        children [ "path"; "type"; "dims"; "check"; "screen"; "review"; "outputs" ] entry;
+        children [ "path"; "type"; "dims"; "check"; "screen"; "review"; "flag"; "outputs" ] entry;
         List.iter
           (fun child ->
             if child.keyword.value = "outputs" then (
@@ -458,7 +476,7 @@ let rec pipeline context entry =
                          (fun (name : string located) -> name.value = output.keyword.value)
                          entry.names)
                   then fail output.span "unknown bound output";
-                  children [ "path"; "type"; "dims"; "check"; "screen"; "review" ] output;
+                  children [ "path"; "type"; "dims"; "check"; "screen"; "review"; "flag" ] output;
                   List.iter artifact_child output.children)
                 child.children)
             else artifact_child child)
@@ -518,7 +536,7 @@ let rec pipeline context entry =
         | Some value -> require value "gate parameters use parentheses");
         children [ "command" ] entry;
         if entry.children = [] then fail entry.span "a check or screen needs a command"
-    | "review" ->
+    | "review" | "flag" ->
         no_names entry;
         no_children entry;
         ignore (name_value (entry_value entry))
@@ -566,7 +584,7 @@ let recipe entry =
           no_children child;
           ignore (text_value (entry_value child)))
         entry.children
-  | "review" ->
+  | "review" | "flag" ->
       ignore (one_name entry);
       no_children entry;
       ignore (text_value (entry_value entry))
@@ -647,10 +665,11 @@ let validate kind document =
         values entry;
         let key = entry.keyword.value in
         let singleton_key =
-          if key = "review" && kind = Recipe then "review " ^ one_name entry else key
+          if (key = "review" || key = "flag") && kind = Recipe then key ^ " " ^ one_name entry
+          else key
         in
         (if
-           (key = "review" && kind = Recipe)
+           ((key = "review" || key = "flag") && kind = Recipe)
            || List.mem key
                 (match kind with
                 | Pipeline -> [ "types"; "root"; "output"; "dimensions" ]

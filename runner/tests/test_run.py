@@ -172,7 +172,7 @@ class RunTests(unittest.TestCase):
 
             source.write_text("changed")
             decisions, results = run(dag, state_at(root))
-            self.assertEqual(decisions[0].cause, Cause(Why.INPUT_CHANGED))
+            self.assertEqual(decisions[0].cause, Cause(Why.INPUT_CHANGED, ("source.txt",)))
             self.assertFalse(any(error(r) for r in results))
             self.assertEqual((root / "final.txt").read_text(), "CHANGED!")
 
@@ -635,7 +635,7 @@ class HashingTests(unittest.TestCase):
                 seen.append((type(event).__name__, getattr(event, "job", None)))
                 show(event)
 
-            with mock.patch.object(executor_module, "hash_both", delayed), contextlib.redirect_stdout(output):
+            with mock.patch.object(executor_module, "hash_both", delayed), contextlib.redirect_stderr(output):
                 asyncio.run(execute(dag, decisions, state, Options(new_run(dag.layout.runs), cores=1), on_event))
             state.close()
             order = [(kind, job.id) for kind, job in seen if job is not None]

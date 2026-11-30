@@ -27,7 +27,7 @@ nav:
       - Operations: guide/operations.md
       - Pipelines: guide/pipelines.md
       - Datasets: guide/datasets.md
-      - Plans: guide/plans.md
+      - The DAG: guide/plans.md
       - Runs: guide/runs.md
       - The weather family: guide/weather.md
       - Troubleshooting: guide/troubleshooting.md

@@ -37,9 +37,19 @@ let property context name property =
         | File (Some (Replace _)) -> Ok ()
         | _ -> error (Problem.Stem_needs_extension name))
 
+let identities context name =
+  match input context name with
+  | Some index -> context.params.(index).representation = Identities
+  | None -> false
+
 let check_expansion context expansion =
   let* () = verify_access context expansion in
   match expansion with
+  | (Port name | Property (name, _) | Dimension (name, _) | Function ("join", [ name; _ ]))
+    when identities context name ->
+      error (Problem.Identities_read name)
+  | Function ("join_field", [ name; _; _ ]) ->
+      if identities context name then Ok () else error (Problem.Identity_field name)
   | Port name ->
       if
         input context name <> None
@@ -85,9 +95,16 @@ let is_many context = function
       match input context name with Some i -> context.params.(i).many | _ -> false)
   | _ -> false
 
+let located (span : span) (result : (unit, error) result) =
+  match result with
+  | Error ({ span = None; _ } as e) -> Error { e with span = Some span }
+  | result -> result
+
 let validate_word context word =
   let* _ =
-    read_list (function Text _ -> Ok () | Expand e -> check_expansion context e.value) word.parts
+    read_list
+      (function Text _ -> Ok () | Expand e -> located e.span (check_expansion context e.value))
+      word.parts
   in
   if
     List.exists (function Expand e -> is_many context e.value | _ -> false) word.parts

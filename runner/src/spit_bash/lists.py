@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import csv
+import io
 import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -10,9 +12,10 @@ from pathlib import Path
 @dataclass(frozen=True)
 class ListRead:
     paths: tuple[str, ...]
+    rows: tuple[tuple[str, ...], ...] | None = None
 
     def __str__(self) -> str:
-        return f"@list({', '.join(self.paths)})"
+        return "LIST(identities)" if self.rows is not None else f"LIST({', '.join(self.paths)})"
 
 
 @contextmanager
@@ -29,6 +32,13 @@ def written(reads: tuple[ListRead, ...], path: Callable[[str], Path]) -> Iterato
         files: dict[ListRead, str] = {}
         try:
             for index, read in enumerate(reads):
+                if read.rows is not None:
+                    table = io.StringIO(newline="")
+                    csv.writer(table, lineterminator="\n").writerows(read.rows)
+                    target = Path(folder.name) / f"list{index}.csv"
+                    target.write_text(table.getvalue(), encoding="utf-8")
+                    files[read] = str(target)
+                    continue
                 lines = [str(path(member)) for member in read.paths]
                 broken = next((line for line in lines if "\n" in line or "\r" in line), None)
                 if broken is not None:

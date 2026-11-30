@@ -120,6 +120,23 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("finished", self.section(out, "last run"))
 
+    def test_held_reviews_of_a_run_restored_since_need_no_attention(self):
+        self.ran()
+        made = self.runs()[-1]
+        (made / "summary.json").write_text(json.dumps({"ended": "finished", "held": 1}))
+        undo = self.runner / "runs" / "9999-12-31T23-59-59"
+        undo.mkdir()
+        (undo / "summary.json").write_text(json.dumps({"ended": "restored", "from": made.name, "jobs": 1}))
+        code, out, _ = self.status()
+        self.assertEqual(code, 0, out)
+        last = self.section(out, "last run")
+        self.assertIn("1 job held for review", last)
+        self.assertIn("9999-12-31T23-59-59 restored what this run replaced", last)
+        self.assertNotIn("names the review to make", last)
+        (made / "summary.json").write_text(json.dumps({"ended": "finished", "held": 1, "failed": 1}))
+        code, out, _ = self.status()
+        self.assertEqual(code, 1, out)
+
     def test_kept_copies_are_listed_but_need_no_attention(self):
         self.ran()
         (self.root / "source.txt").write_text("changed")
