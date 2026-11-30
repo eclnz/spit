@@ -66,17 +66,21 @@ let mistake ?command message = Error { message; command }
 
 let is_option argument = String.length argument > 1 && argument.[0] = '-'
 
-let wants_help arguments = List.exists (fun argument -> argument = "--help" || argument = "-h") arguments
+let wants_help arguments =
+  List.exists (fun argument -> argument = "--help" || argument = "-h") arguments
 
 let check = function
   | [] -> mistake ~command:Check_command "`check` needs a PIPELINE"
   | [ path ] when Filename.check_suffix path ".spitin" ->
       mistake ~command:Check_command
-        (Printf.sprintf "`%s` is a recipe; `spit check` takes its pipeline, and `spit dag %s` checks the recipe" path path)
+        (Printf.sprintf
+           "`%s` is a recipe; `spit check` takes its pipeline, and `spit dag %s` checks the recipe"
+           path path)
   | [ path ] when not (is_option path) -> Ok (Check path)
   | arguments -> (
       match List.find_opt is_option arguments with
-      | Some option -> mistake ~command:Check_command (Printf.sprintf "`check` takes no option `%s`" option)
+      | Some option ->
+          mistake ~command:Check_command (Printf.sprintf "`check` takes no option `%s`" option)
       | None ->
           mistake ~command:Check_command
             (Printf.sprintf "`check` takes one PIPELINE; found %d files" (List.length arguments)))
@@ -92,8 +96,7 @@ let dag_options = [ "-o"; "--output"; "--root"; "--output-root" ]
 
 let rec dag_arguments found = function
   | [] -> Ok { found with files = List.rev found.files }
-  | "--json" :: _ ->
-      mistake ~command:Dag_command "`dag` always prints JSON; leave out `--json`"
+  | "--json" :: _ -> mistake ~command:Dag_command "`dag` always prints JSON; leave out `--json`"
   | option :: rest when List.mem option dag_options -> (
       let value = match option with "-o" | "--output" -> "a FILE" | _ -> "a DIR" in
       match rest with
@@ -157,7 +160,6 @@ let parse = function
   | "dag" :: arguments -> dag arguments
   | word :: _ when is_option word ->
       mistake
-        (Printf.sprintf "unknown option `%s`%s" word
-           (suggestion word [ "--help"; "--version" ]))
+        (Printf.sprintf "unknown option `%s`%s" word (suggestion word [ "--help"; "--version" ]))
   | word :: _ ->
       mistake (Printf.sprintf "unknown command `%s`%s" word (suggestion word [ "check"; "dag" ]))

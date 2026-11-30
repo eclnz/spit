@@ -305,8 +305,9 @@ let parts = function
   | Collection_function name -> (name, "join and list require a many input")
   | Identities_read name ->
       ( name,
-        "an identity port has no files: read it with JOIN(VALUE(" ^ name ^ ", dim: ...)), JOIN(REASON("
-        ^ name ^ ")), JOIN(STATUS(" ^ name ^ ")), JOIN(AT(" ^ name ^ ")) or LIST(" ^ name ^ ")" )
+        "an identity port has no files: read it with JOIN(VALUE(" ^ name
+        ^ ", dim: ...)), JOIN(REASON(" ^ name ^ ")), JOIN(STATUS(" ^ name ^ ")), JOIN(AT(" ^ name
+        ^ ")) or LIST(" ^ name ^ ")" )
   | Identity_field name -> (name, "REASON, STATUS and AT read an identity port, which this is not")
   | Scalar_input name -> (name, "scalar requires one input file")
   | Function_unknown -> ("command", "unknown command function")
@@ -585,7 +586,8 @@ let parts = function
   | Identities_argument { port; identities = true } ->
       (port, "this port takes identities: pass `IDENTITIES(product)`, which may carry a selection")
   | Identities_argument { port; identities = false } ->
-      (port, "`IDENTITIES(...)` passes identities, but this port takes files; pass the product itself")
+      ( port,
+        "`IDENTITIES(...)` passes identities, but this port takes files; pass the product itself" )
   | Review_evidence_unknown { product; evidence } ->
       (product, "unknown evidence product `" ^ evidence ^ "`")
   | Review_evidence_dimension { product; evidence; dimension } ->

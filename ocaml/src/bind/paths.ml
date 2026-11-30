@@ -28,7 +28,9 @@ let prepare product generated =
     | _ -> error (Problem.No_path_rule product.name)
   in
   let declared = match product.shape with File ext -> ext | _ -> None in
-  let file = match product.shape with File _ -> true | Folder | Folder_from _ | View | Identities -> false in
+  let file =
+    match product.shape with File _ -> true | Folder | Folder_from _ | View | Identities -> false
+  in
   let extension =
     match (declared, !specific, generated) with
     | Some ext, _, _ -> Some ext

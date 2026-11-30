@@ -42,7 +42,9 @@ let render (e : Data.error) =
     | Some file, None -> file ^ ": "
     | file, Some span ->
         let line, column = Source.position (Source.index span.source) span.start in
-        Printf.sprintf "%s%d:%d: " (Option.fold ~none:"" ~some:(fun file -> file ^ ":") file) line column
+        Printf.sprintf "%s%d:%d: "
+          (Option.fold ~none:"" ~some:(fun file -> file ^ ":") file)
+          line column
   in
   location ^ if Some subject = e.file then message else subject ^ ": " ^ message
 

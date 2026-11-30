@@ -75,7 +75,8 @@ let collection_json resolved (step : step) params =
               List
                 (Array.to_list
                    (Array.mapi
-                      (fun i (p : param) -> (Command.file_port params i, p.many && p.representation <> Identities))
+                      (fun i (p : param) ->
+                        (Command.file_port params i, p.many && p.representation <> Identities))
                       params)
                 |> List.filter_map (fun (i, many) -> if many then Some (Number i) else None)) );
             ( "varied",
@@ -128,7 +129,9 @@ let job_json provenance with_ids resolved paths dependents (job : job) commands 
   let step = resolved.checked.steps.(job.step) in
   let params = Array.of_list step.operation.params
   and outputs = Array.of_list step.operation.outputs in
-  let ports = Array.to_list (Array.mapi (fun i ids -> (i, params.(i), step.args.(i), ids)) job.inputs) in
+  let ports =
+    Array.to_list (Array.mapi (fun i ids -> (i, params.(i), step.args.(i), ids)) job.inputs)
+  in
   let inputs =
     List.filter_map
       (fun (_, (param : param), _, ids) ->
@@ -154,7 +157,10 @@ let job_json provenance with_ids resolved paths dependents (job : job) commands 
                 [
                   ("product", Text product.name);
                   ("status", status);
-                  ("dimensions", strings (Array.to_list (Array.map (symbol_text resolved.checked.symbols) product.dims)));
+                  ( "dimensions",
+                    strings
+                      (Array.to_list
+                         (Array.map (symbol_text resolved.checked.symbols) product.dims)) );
                   ("members", list (artifact_json with_ids resolved paths) (Array.to_list ids));
                 ] ))
       ports
@@ -276,20 +282,20 @@ let review_targets resolved kind name =
         (fun index ((param : param), ids) ->
           let port = Command.file_port params index in
           if param.representation <> Identities then
-          Array.iter
-            (fun id ->
-              let product = Data.product resolved.checked (Data.artifact resolved id).product in
-              if
-                reviewed product.settings (function
-                  | Named_artifact target -> target = product.name
-                  | _ -> false)
-              then add (id, None);
-              if
-                reviewed step.settings (function
-                  | Input_of (target, input) -> target = operation.name && input = param.name
-                  | _ -> false)
-              then add (id, Some (job.id, port)))
-            ids)
+            Array.iter
+              (fun id ->
+                let product = Data.product resolved.checked (Data.artifact resolved id).product in
+                if
+                  reviewed product.settings (function
+                    | Named_artifact target -> target = product.name
+                    | _ -> false)
+                then add (id, None);
+                if
+                  reviewed step.settings (function
+                    | Input_of (target, input) -> target = operation.name && input = param.name
+                    | _ -> false)
+                then add (id, Some (job.id, port)))
+              ids)
         (List.combine operation.params (Array.to_list job.inputs));
       List.iter
         (fun ((output : output), id) ->

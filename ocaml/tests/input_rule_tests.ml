@@ -163,7 +163,8 @@ let tests =
             at "removed.0.entities" "{\"day\":\"3\",\"region\":\"valley\",\"site\":\"sedge\"}";
             at "removed.1.entities.site" "\"alder\"";
             at "removed.2.entities.site" "\"dune\"";
-            at "removed.2.rule" "\"exclude: reading[where: {region: \\\"coast\\\", day: \\\"1\\\"}]\"";
+            at "removed.2.rule"
+              "\"exclude: reading[where: {region: \\\"coast\\\", day: \\\"1\\\"}]\"";
             at "jobs.0.inputs.days.*.entities.day" "[\"2\"]";
             at "jobs.1.inputs.days.*.entities.day" "[\"2\"]";
             at "jobs.2.inputs.days.*.entities.day" "[\"1\"]";

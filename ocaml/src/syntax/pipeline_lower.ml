@@ -29,9 +29,7 @@ let literal (value : expr) =
 let names value = List.map Schema.name_value (Schema.list_value value)
 
 let rec descriptor (value : expr) =
-  match value.node with
-  | Name "IDENTITIES" -> (None, Identities, [])
-  | _ -> called_descriptor value
+  match value.node with Name "IDENTITIES" -> (None, Identities, []) | _ -> called_descriptor value
 
 and called_descriptor value =
   let name, args = Schema.call value in
@@ -579,10 +577,7 @@ let lower document =
                   }
             | "flag" ->
                 pipeline :=
-                  {
-                    p with
-                    gates = Flag (Schema.name_value (Schema.entry_value entry)) :: p.gates;
-                  }
+                  { p with gates = Flag (Schema.name_value (Schema.entry_value entry)) :: p.gates }
             | "check" | "screen" ->
                 let name = Schema.one_name entry in
                 let params =

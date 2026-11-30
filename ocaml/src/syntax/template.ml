@@ -67,7 +67,8 @@ let read_expansion input =
               match (Placeholder.simple value, value_of value, field_of value) with
               | Some port, _, _ -> Ok (Function ("join", [ port; separator ]))
               | None, Some (port, dim), _ -> Ok (Function ("join_values", [ port; dim; separator ]))
-              | None, None, Some (port, field) -> Ok (Function ("join_field", [ port; field; separator ]))
+              | None, None, Some (port, field) ->
+                  Ok (Function ("join_field", [ port; field; separator ]))
               | None, None, None -> invalid ())
           | _ -> invalid ())
       | "SCALAR" when only [ "min"; "max" ] -> (

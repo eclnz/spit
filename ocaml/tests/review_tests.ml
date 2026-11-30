@@ -53,7 +53,8 @@ let tests =
       \    path: \"input/{plot}\"\n\
        product tidied: tidy(list)\n"
       [
-        ( Recipe "pipeline: \"pipeline.spit\"\nroot: \"data\"\nflag looked_at: \"qc/looked_at.csv\"\n",
+        ( Recipe
+            "pipeline: \"pipeline.spit\"\nroot: \"data\"\nflag looked_at: \"qc/looked_at.csv\"\n",
           [ problems [ Problem.Recipe_flag_unknown "looked_at" ] ] );
       ];
     test ~sources:[] ~datasets:[] ~files:[] ~texts:[] "an_undeclared_flag_is_an_error"

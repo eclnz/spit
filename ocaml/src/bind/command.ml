@@ -184,13 +184,18 @@ let expand context = function
         ( [
             [
               identity_part port
-                [ ("join", Json.Object [ ("dim", Json.Text dim) ]); ("separator", Json.Text separator) ];
+                [
+                  ("join", Json.Object [ ("dim", Json.Text dim) ]);
+                  ("separator", Json.Text separator);
+                ];
             ];
           ],
           false )
   | Function ("join_field", [ port; field; separator ]) ->
       Ok
-        ( [ [ identity_part port [ ("join", Json.Text field); ("separator", Json.Text separator) ] ] ],
+        ( [
+            [ identity_part port [ ("join", Json.Text field); ("separator", Json.Text separator) ] ];
+          ],
           false )
   | Function ("list", [ port ]) -> collection context "list" port ","
   | Function ("join", [ port; separator ]) -> collection context "join" port separator

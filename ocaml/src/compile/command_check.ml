@@ -45,7 +45,7 @@ let identities context name =
 let check_expansion context expansion =
   let* () = verify_access context expansion in
   match expansion with
-  | Port name | Property (name, _) | Dimension (name, _) | Function ("join", [ name; _ ])
+  | (Port name | Property (name, _) | Dimension (name, _) | Function ("join", [ name; _ ]))
     when identities context name ->
       error (Problem.Identities_read name)
   | Function ("join_field", [ name; _; _ ]) ->

@@ -110,9 +110,7 @@ let pipeline path root output_root =
   let* checked = check path in
   let folder = Filename.dirname (absolute (Sys.getcwd ()) path) in
   let* root = one (directory "root" root checked.pipeline.syntax.root folder) in
-  let* () =
-    if root = None then one (error ~file:path Problem.Discovery_needs_root) else Ok ()
-  in
+  let* () = if root = None then one (error ~file:path Problem.Discovery_needs_root) else Ok () in
   let* output_root =
     one (directory "output" output_root checked.pipeline.syntax.output_dir folder)
   in
@@ -155,7 +153,9 @@ let recipe path =
         checked.reviews
   in
   let flagged =
-    List.filter_map (function Ast.Flag name -> Some name | _ -> None) checked.pipeline.syntax.gates
+    List.filter_map
+      (function Ast.Flag name -> Some name | _ -> None)
+      checked.pipeline.syntax.gates
   in
   let* reviews =
     one

@@ -1,6 +1,7 @@
 open Plan_support
 
-let pipeline ?(args = "copied[vary: [sub]], IDENTITIES(copied[vary: [sub]], status: dropped)") report =
+let pipeline ?(args = "copied[vary: [sub]], IDENTITIES(copied[vary: [sub]], status: dropped)")
+    report =
   "flag: motion\n\
    source raw: FILE(Text, ext: \".txt\", dims: [sub], flag: [motion])\n\
   \    path: \"input/{sub}\"\n\
@@ -9,11 +10,8 @@ let pipeline ?(args = "copied[vary: [sub]], IDENTITIES(copied[vary: [sub]], stat
    operation report: (items: MANY(FILE(Text, ext: \".txt\")), roster: IDENTITIES) -> FILE(Text, \
    ext: \".txt\")\n\
   \    command: tally {items} " ^ report
-  ^ " {output}\n\
-     product copied: copy(raw)\n\
-    \    path: \"out/{sub}\"\n\
-     product all: report(" ^ args ^ ")\n\
-    \    path: \"all\"\n"
+  ^ " {output}\nproduct copied: copy(raw)\n    path: \"out/{sub}\"\nproduct all: report(" ^ args
+  ^ ")\n    path: \"all\"\n"
 
 let files = [ "input/01.txt"; "input/02.txt" ]
 
@@ -46,10 +44,14 @@ let tests =
       [ (Check, [ problems [ Problem.Identity_field "items" ] ]) ];
     test ~sources:[] ~datasets:[] ~files ~texts:[] "an_identity_port_takes_identities_not_files"
       (pipeline ~args:"copied[vary: [sub]], copied[vary: [sub]]" "{LIST(roster)}")
-      [ (Check, [ problems [ Problem.Identities_argument { port = "roster"; identities = true } ] ]) ];
+      [
+        (Check, [ problems [ Problem.Identities_argument { port = "roster"; identities = true } ] ]);
+      ];
     test ~sources:[] ~datasets:[] ~files ~texts:[] "a_file_port_takes_files_not_identities"
       (pipeline
          ~args:"IDENTITIES(copied[vary: [sub]]), IDENTITIES(copied[vary: [sub]], status: dropped)"
          "{LIST(roster)}")
-      [ (Check, [ problems [ Problem.Identities_argument { port = "items"; identities = false } ] ]) ];
+      [
+        (Check, [ problems [ Problem.Identities_argument { port = "items"; identities = false } ] ]);
+      ];
   ]

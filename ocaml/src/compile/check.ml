@@ -308,7 +308,9 @@ let get ctx id =
 
 let driver symbols names name (params : param array) selections =
   let indices = List.init (Array.length params) Fun.id in
-  let many = List.filter (fun i -> params.(i).many && params.(i).representation <> Identities) indices in
+  let many =
+    List.filter (fun i -> params.(i).many && params.(i).representation <> Identities) indices
+  in
   let candidates = List.filter (fun i -> Array.length selections.(i).each = 0) indices in
   let chosen =
     match (many, candidates) with
@@ -333,7 +335,9 @@ let driver symbols names name (params : param array) selections =
     read_list
       (fun i ->
         if List.sort compare (Array.to_list selections.(i).varying) <> List.sort compare varied then
-          let dims index = List.map (symbol_text symbols) (Array.to_list selections.(index).varying) in
+          let dims index =
+            List.map (symbol_text symbols) (Array.to_list selections.(index).varying)
+          in
           let first = List.hd many in
           error
             (Problem.Parallel_vary
