@@ -122,13 +122,17 @@ let apply rules (inventory : Inventory.t) =
         | Artifact { product; values; origin } ->
             let hit, kept =
               List.partition
-                (fun (r : Inventory.record) -> r.product = product && same_values r.values values)
+                (fun (r : Inventory.record) -> r.product = product && has_all values r.values)
                 !records
             in
             if hit = [] then error (Problem.Exclusion_matches_nothing origin.text)
             else (
               records := kept;
-              removed := removal (Some product) values origin None :: !removed;
+              removed :=
+                List.rev_map
+                  (fun (r : Inventory.record) -> removal (Some product) r.values origin None)
+                  hit
+                @ !removed;
               Ok ())
         | Group { values; origin } ->
             if

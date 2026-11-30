@@ -79,16 +79,16 @@ A path is unique across all three, so a command part, a `stdin` or `stdout` and 
 Each artifact or group a named or conditional `exclude` rule removed, as the `.spitout` records it:
 
 ```json
-{"product": "bold", "entities": {"run": "3", "ses": "02", "sub": "02"}, "rule": "exclude bold[sub=02,ses=02,run=3]", "origin": "line 4", "reason": "corrupted", "found": null}
+{"product": "bold", "entities": {"run": "3", "ses": "02", "sub": "02"}, "rule": "exclude: bold[where: {sub: \"02\", ses: \"02\", run: \"3\"}]", "origin": "line 4", "reason": "corrupted", "found": null}
 ```
 
 | Field | Holds |
 | --- | --- |
-| `product` | The removed artifact's product, or `null` for a group, which removed every artifact whose identity includes `entities`. |
+| `product` | The removed artifact's product, or `null` for a group, which removed every artifact whose identity includes `entities`. A rule whose `where:` names only some dimensions gives an entry for each artifact it removed, with that artifact's whole identity. |
 | `entities` | Each dimension and value, as strings, in name order. |
 | `rule` | The rule that removed it, as written. |
 | `origin` | Where the rule is: `line 4` of the recipe. `null` when not recorded. |
-| `reason` | Why, from a named exclusion's comment; `null` when not given. |
+| `reason` | Why, from the rule's `reason:` line; `null` when not given. |
 | `found` | For a group a counting conditional `exclude` rule removed, how many it found; `null` otherwise. |
 
 Nothing in `removed` is among the jobs' inputs: the record says what was left out, so a report can say so.

@@ -99,7 +99,13 @@ type t =
   | Unknown_input of string
   | Cycle
   | Broadcast_cannot_drive of string
-  | Parallel_vary of string
+  | Parallel_vary of {
+      operation : string;
+      first : string;
+      first_dims : string list;
+      other : string;
+      other_dims : string list;
+    }
   | Parallel_dimensions of string
   | Declaration_type_variable of string
   | Declared_dimensions of string
@@ -363,7 +369,14 @@ let parts = function
   | Unknown_input name -> (name, "unknown input product")
   | Cycle -> ("pipeline", "product dependencies contain a cycle")
   | Broadcast_cannot_drive name -> (name, "a broadcast input cannot drive the call")
-  | Parallel_vary name -> (name, "parallel MANY inputs need the same vary:")
+  | Parallel_vary { operation; first; first_dims; other; other_dims } ->
+      let shown dims = "[" ^ String.concat ", " dims ^ "]" in
+      ( operation,
+        Printf.sprintf
+          "`%s` and `%s` are collected over different dimensions, %s and %s, so their members \
+           cannot be paired; give both the same `vary:`, or collect one in a product of its own \
+           and pass that"
+          first other (shown first_dims) (shown other_dims) )
   | Parallel_dimensions name -> (name, "parallel collections require the same dimensions")
   | Declaration_type_variable name -> (name, "a product declaration cannot contain type variables")
   | Declared_dimensions name -> (name, "declared dimensions differ from the call")

@@ -83,7 +83,7 @@ exclude: GROUP({region: "highland"})
 exclude: GROUPS([region, site], when: COUNT(reading) < 2)
 ```
 
-`GROUP` removes a group by its values. `GROUPS` evaluates its condition for groups with the listed dimensions. `COUNT(reading)` counts a group's artifacts; add `where` to count only matching values. A selected-artifact exclusion that matches nothing is an error.
+`reading[where: {...}]` removes every `reading` with the values it names. Name fewer dimensions to match more: `reading[where: {day: "2025-01-17"}]` removes that day at every site, and each artifact it removes is recorded in the DAG. `GROUP` removes a group by its values. `GROUPS` evaluates its condition for groups with the listed dimensions. `COUNT(reading)` counts a group's artifacts; add `where` to count only matching values. A selected-artifact exclusion that matches nothing is an error, so a misspelled dimension or value is caught.
 
 ### Two paths, one identity
 
