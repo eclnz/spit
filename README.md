@@ -6,9 +6,9 @@ SPIT is a language and compiler for building data pipelines from command-line to
 
 In a pipeline, you describe what each step reads and produces, the command it runs, and how the files are organised. Dimensions such as `site` and `day` give SPIT the information it needs to match inputs, repeat steps, and gather results.
 
-Point the pipeline at a dataset and SPIT produces a plan with the jobs, their dependencies, and the exact commands. Inspect the plan before handing it to `spit-bash` to run.
+Point the pipeline at a dataset and SPIT resolves it into a DAG of jobs, with their dependencies and the exact commands. Inspect the DAG before handing it to `spit-bash` to run.
 
-You work with four things. A **pipeline** (`.spit`) says what to make, for any dataset. A **recipe** (`.spitin`) says where one dataset is and what to leave out of it. The **plan** (`.spitdag`) lists every job and command that `spit` resolves from the two. SPIT only plans: the **runner**, `spit-bash`, carries the plan out on your machine and skips jobs that are already current.
+You work with four things. A **pipeline** (`.spit`) says what to make, for any dataset. A **recipe** (`.spitin`) says where one dataset is and what to leave out of it. The **DAG** (`.spitdag`) lists every job and command that `spit` resolves from the two. SPIT only resolves: the **runner**, `spit-bash`, carries the DAG out on your machine and skips jobs that are already current.
 
 ## What it looks like
 
@@ -44,7 +44,7 @@ Each `command` is an ordinary command line, and `{days}` and `{output}` become f
 ## What you can do
 
 - **Reuse the same pipeline across datasets.** A recipe supplies data paths, exclusions, and coverage requirements.
-- **Inspect the plan before running it.** See the jobs, inputs, and commands, and trace missing outputs to their causes.
+- **Inspect the DAG before running it.** See the jobs, inputs, and commands, and trace missing outputs to their causes.
 - **Catch wiring mistakes early.** Types are optional. Declare them at the boundaries you want SPIT to check, and a step wired to the wrong input is an error before anything runs.
 - **Reuse current outputs.** `spit-bash` skips jobs whose work is still current and reruns jobs when their inputs or commands change.
 
@@ -52,7 +52,7 @@ Each `command` is an ordinary command line, and `{days}` and `{output}` become f
 
 - you need the cloud today: spit-bash runs on one machine or through Slurm on a cluster, and other runners don't exist yet;
 - steps are Python functions passing data in memory, or read from databases or streams;
-- what runs next depends on what a step finds: the plan is fixed before anything runs.
+- what runs next depends on what a step finds: the DAG is fixed before anything runs.
 
 ## Install
 
@@ -69,7 +69,7 @@ uv tool install ./runner
 
 Run `uv tool install --reinstall ./runner` after updating the checkout. Without uv, install the runner with `python3 -m pip install ./runner` in a Python 3.10 or newer environment.
 
-Then plan and run a small pipeline from this repository, which computes weather means with `awk`:
+Then resolve and run a small pipeline from this repository, which computes weather means with `awk`:
 
 <!-- spit-doc: fragment -->
 
@@ -83,7 +83,7 @@ spit-bash run weather.spitdag -j 2
 - [First run](docs/guide/first-run.md) installs SPIT and runs a pipeline, and [a weather network](docs/guide/walkthrough.md) reads a real analysis from data to figure.
 - The guide goes on with [artifacts](docs/guide/artifacts.md), [operations](docs/guide/operations.md), [pipelines](docs/guide/pipelines.md), [datasets](docs/guide/datasets.md), [plans](docs/guide/plans.md) and [runs](docs/guide/runs.md), and has a page of [troubleshooting](docs/guide/troubleshooting.md).
 - [The weather family](docs/guide/weather.md) is four runnable reference versions of one analysis.
-- [The command line](docs/cli.md) and [the DAG format](docs/spitdag.md) give each command's flags and the plan's fields.
+- [The command line](docs/cli.md) and [the DAG format](docs/spitdag.md) give each command's flags and the DAG's fields.
 - [spit-showcase](https://github.com/eclnz/spit-showcase) has analyses on public data: spoken digits, MRI, SARS-CoV-2 variant calling, elevation tiles and scikit-learn models.
 
 To browse the documentation as a site, install [uv](https://docs.astral.sh/uv/) and run `uv run properdocs serve`.

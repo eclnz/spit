@@ -85,7 +85,7 @@ default path: "{PRODUCT()}"
 product final: twice(original)
 ```
 
-Each call gets its own internal products and jobs. The saved plan records composite calls and the source location of each job. Declare an intermediate product instead of nesting an operation call inside another call's arguments.
+Each call gets its own internal products and jobs. The saved DAG records composite calls and the source location of each job. Declare an intermediate product instead of nesting an operation call inside another call's arguments.
 
 ## Stages
 

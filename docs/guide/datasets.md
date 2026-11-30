@@ -22,7 +22,7 @@ The `reading` rule finds files such as `data/raw/coast/dune/2025-01-05.csv`. The
 
 ## Recipes
 
-`pipeline` names the pipeline. `root` names the source dataset, and optional `output` names a separate output directory. A pipeline may declare its own root, output and source paths and be planned directly. Declare root and output once each, in the pipeline or recipe. Imported libraries do not supply dataset roots.
+`pipeline` names the pipeline. `root` names the source dataset, and optional `output` names a separate output directory. A pipeline may declare its own root, output and source paths and be resolved directly. Declare root and output once each, in the pipeline or recipe. Imported libraries do not supply dataset roots.
 
 A recipe owns dataset-specific `inputs`, `exclude`, `require`, `prefer`, `tools` and review-file assignments. Products and operations belong to the pipeline. Run `spit dag dataset.spitin -o dataset.spitdag` to discover data and save its jobs.
 
@@ -54,13 +54,13 @@ Shapes, fixed values and wildcard text in source rules are covered under [paths]
 
 Without `output`, generated paths use the dataset root. A separate output directory keeps source data apart from results. The runner creates it, runs commands there and resolves source paths relative to it. Generated paths stay under this root.
 
-For a pipeline planned directly, `--root DIR` supplies an undeclared dataset root and `--output-root DIR` supplies an undeclared output root. A recipe takes these settings from its files instead.
+For a pipeline resolved directly, `--root DIR` supplies an undeclared dataset root and `--output-root DIR` supplies an undeclared output root. A recipe takes these settings from its files instead.
 
 ## Discovery
 
 Discovery combines path matches into artifact identities. A path that does not match a source rule is unused. Multiple paths for the same identity need an explicit preference; arbitrary filesystem order does not choose a winner.
 
-The [survey reference](weather.md) demonstrates shaped dates, empty contexts, ambiguous calibrations and selection rules together. The current compiler CLI saves the discovered and removed records in the DAG; it has no `spit inputs` report command. Use the saved plan to inspect paths and removals, as shown in [Plans](plans.md).
+The [survey reference](weather.md) demonstrates shaped dates, empty contexts, ambiguous calibrations and selection rules together. The current compiler CLI saves the discovered and removed records in the DAG; it has no `spit inputs` report command. Use the saved DAG to inspect paths and removals, as shown in [The DAG](plans.md).
 
 ## Exclusions
 
@@ -105,7 +105,7 @@ prefer: "*/*/calibration.txt"
 
 ## Coverage requirements
 
-`require` stops planning when a remaining group fails its condition. Use it to distinguish incomplete input data from intentional exclusions:
+`require` stops `spit dag` when a remaining group fails its condition. Use it to distinguish incomplete input data from intentional exclusions:
 
 <!-- spit-doc: recipe
 --- weather.spit
@@ -199,4 +199,4 @@ tools:
 
 Use a stable identity you control, or record a program's probe output. Probe arguments are strings executed without a shell. Supply an identity for each tool the pipeline needs. [Tool dependencies](operations.md#tools) determine which jobs a changed identity affects.
 
-Next: [Plans](plans.md).
+Next: [The DAG](plans.md).

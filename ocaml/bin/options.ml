@@ -21,17 +21,17 @@ let usage = function
 let description = function
   | None ->
       "  spit check PIPELINE      check a pipeline and its imports, without reading data\n\
-      \  spit dag RECIPE.spitin   plan a dataset's jobs and print the .spitdag as JSON\n\
+      \  spit dag RECIPE.spitin   resolve a dataset's jobs and print the DAG as JSON\n\
       \  spit --version, -V       print the version\n\
       \  spit --help, -h          print this help\n\n\
        `spit COMMAND --help` describes a command."
   | Some Check_command ->
       "Check PIPELINE, a .spit file, and the libraries it imports, without reading data.\n\
        Prints `checked PIPELINE` when they are valid. A recipe is checked when `spit dag`\n\
-       plans it."
+       resolves it."
   | Some Dag_command ->
-      "Discover a dataset's inputs, resolve every job, and print the plan as JSON.\n\n\
-      \  -o, --output FILE    write the plan to FILE instead of standard output\n\
+      "Discover a dataset's inputs, resolve every job, and print the DAG as JSON.\n\n\
+      \  -o, --output FILE    write the DAG to FILE instead of standard output\n\
       \  --root DIR           the dataset's root, for a pipeline that names none\n\
       \  --output-root DIR    where a pipeline's outputs go"
 
@@ -140,7 +140,7 @@ let dag arguments =
           if directories then
             mistake ~command:Dag_command
               "an INVENTORY names its own root; `--root` and `--output-root` are for a .spit \
-               pipeline planned alone"
+               pipeline resolved alone"
           else Ok (Dag (pipeline, inventory, output))
       | _ ->
           mistake ~command:Dag_command

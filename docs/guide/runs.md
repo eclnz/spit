@@ -1,6 +1,6 @@
 # Runs
 
-`spit-bash` executes a saved plan locally or through Slurm. Inspect a plan before running it:
+`spit-bash` executes a saved DAG locally or through Slurm. Ask it for a plan before running it:
 
 ```sh
 spit-bash plan /tmp/weather.spitdag --verbose
@@ -8,7 +8,7 @@ spit-bash run /tmp/weather.spitdag -j 4
 spit-bash explain /tmp/weather.spitdag --job 1
 ```
 
-These commands use the plan saved in [Plans](plans.md). The runner also accepts a recipe or pipeline and asks `spit dag` to compile it, so those inputs need `spit` on `PATH`. Use a saved DAG when handing a plan to another machine. The [runner reference](https://github.com/eclnz/spit/blob/dev/runner/README.md) covers the full option set.
+These commands use the DAG saved in [The DAG](plans.md). The runner also accepts a recipe or pipeline and asks `spit dag` to compile it, so those inputs need `spit` on `PATH`. Use a saved DAG when handing the work to another machine. The [runner reference](https://github.com/eclnz/spit/blob/dev/runner/README.md) covers the full option set.
 
 ## Run inspection
 
@@ -69,7 +69,7 @@ For Slurm, use `--executor slurm --profile cluster.toml`. The [cluster instructi
 
 Commands run from the output root. The runner creates output directories, runs input checks and `verify`, executes commands, then checks that every declared output exists and passes its output checks. Seeded folders start as copies of their specified input.
 
-A missing program, source or required script blocks work. On a saved DAG, `run --partial` runs unblocked work and still reports blocked jobs. SPIT still plans the whole dataset.
+A missing program, source or required script blocks work. On a saved DAG, `run --partial` runs unblocked work and still reports blocked jobs. SPIT still resolves the whole dataset.
 
 If a command fails, downstream jobs do not start. Failed attempts normally remove their new declared outputs and restore the prior copies. Failure before command execution leaves existing outputs in place. Use `--keep-failed` to inspect files from a failed command, and consult its log before retrying.
 
@@ -82,7 +82,7 @@ Exit status `0` means executed work succeeded; review holds can still remain. St
 The record identifies work by its products and dimension values. Paths can change while work remains reusable:
 
 - `plan --move-files --verbose` previews valid output moves; `run --move-files` performs them without overwriting destinations. Anchored operations rerun when paths change.
-- `adopt` records existing inputs and outputs without executing the command. Use it only for results known to match the planned work.
+- `adopt` records existing inputs and outputs without executing the command. Use it only for results known to match the work in the DAG.
 - `accept-tools` accepts a tool-identity change for otherwise matching recorded work. Use it only when that change should preserve existing results.
 
 These commands take the same recipe, pipeline or saved DAG as `plan` and `run`.

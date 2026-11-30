@@ -37,7 +37,7 @@ A `.spitdag` is one JSON object, followed by a newline:
 | `executables` | The program each command, `verify` command, check and tool probe starts with, once each, in text order. A command whose first word is a path names no program and is left out. A backend can check these are installed before running anything. |
 | `tools` | What each tool is on the machine the jobs run on, from the recipe's `.spitenv`: see [Tools](#tools). `[]` without one. |
 | `removed` | What the input stage left out of the dataset, and why: see [Removal](#removal). `[]` when nothing was. |
-| `left_out` | Outputs whose jobs could not be planned, each with its reasons: see [Left out](#left-out). `[]` for a complete plan. |
+| `left_out` | Outputs whose jobs could not be resolved, each with its reasons: see [Left out](#left-out). `[]` for a complete DAG. |
 | `reviews` | Each review the pipeline attaches, with its file and scope: see [Reviews](#reviews). `[]` for a pipeline with none. |
 | `pipeline_folder` | The absolute path of the folder holding the pipeline's own file, which a [`here` part](#commands) is under; `null` when SPIT did not read the pipeline from a file. |
 | `pipeline_files` | Every file the pipeline was read from, with its git blob id: see [Where jobs come from](#where-jobs-come-from). |
@@ -103,7 +103,7 @@ Each output that could not be produced has its identity and the input gaps that 
 {"identity": "report[store=s07]", "reasons": ["input `weeks` needs revenue[store=s07,week=2026-W36], which cannot be produced"]}
 ```
 
-`dag` fails rather than leave an output out, so a plan it writes holds an empty `left_out`. A runner reads the array as listed here.
+`dag` fails rather than leave an output out, so a DAG it writes holds an empty `left_out`. A runner reads the array as listed here.
 
 ## Reviews
 
@@ -374,7 +374,7 @@ An operation can be carried out by a body of steps rather than a command, and a 
 ]
 ```
 
-The first is the pipeline itself, by its file name. The others are the files it imports, at any depth, each by its path from the pipeline's folder. `blob` is the file's git blob id, the SHA-1 of `blob <length>\0` and its bytes, which is what `git hash-object <file>` prints. `git log --all --find-object=<blob>` finds the revisions that hold that exact text, and `git hash-object` on a checkout's files tells whether the plan came from them.
+The first is the pipeline itself, by its file name. The others are the files it imports, at any depth, each by its path from the pipeline's folder. `blob` is the file's git blob id, the SHA-1 of `blob <length>\0` and its bytes, which is what `git hash-object <file>` prints. `git log --all --find-object=<blob>` finds the revisions that hold that exact text, and `git hash-object` on a checkout's files tells whether the DAG came from them.
 
 `calls` lists each call to an operation carried out by steps. Calls written in the pipeline come in the order they are written, each followed by the calls its body makes, in the order the body writes them, so a call's `parent` always comes before it:
 

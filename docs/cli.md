@@ -33,7 +33,7 @@ A misspelled command or option is named with the nearest one, as ``unknown comma
 
 ### Output and exit status
 
-SPIT and `spit-bash` follow the same rules. What a command was asked for, a plan, a report or a result, goes to standard output; progress, notes, warnings and errors go to standard error. The exit status says how it went:
+SPIT and `spit-bash` follow the same rules. What a command was asked for, a DAG, a report or a result, goes to standard output; progress, notes, warnings and errors go to standard error. The exit status says how it went:
 
 | Status | Meaning |
 | --- | --- |
@@ -57,7 +57,7 @@ spit check examples/runnable/weather/v1_means/v1_means.spit
 checked examples/runnable/weather/v1_means/v1_means.spit
 ```
 
-`check` reads no data, so it does not see a recipe's `inputs`, exclusions or requirements. It takes a `.spit` file; given a recipe, it says to plan it with `spit dag`, which checks the recipe. Each problem is printed on standard error as `FILE:LINE:COLUMN: message`, and the exit status is 2:
+`check` reads no data, so it does not see a recipe's `inputs`, exclusions or requirements. It takes a `.spit` file; given a recipe, it says to give it to `spit dag`, which checks the recipe. Each problem is printed on standard error as `FILE:LINE:COLUMN: message`, and the exit status is 2:
 
 ```text
 pipeline.spit:3:12: nope: unknown operation
@@ -65,7 +65,7 @@ pipeline.spit:3:12: nope: unknown operation
 
 ## `dag`
 
-`spit dag` discovers the dataset's inputs, applies the recipe's rules, resolves every job and prints the plan as JSON on standard output. `-o FILE` (`--output FILE`) writes the plan to `FILE` instead and prints nothing; `-o -` is standard output. The plan's fields are in [the DAG format](spitdag.md).
+`spit dag` discovers the dataset's inputs, applies the recipe's rules, resolves every job and prints the DAG as JSON on standard output. `-o FILE` (`--output FILE`) writes the DAG to `FILE` instead and prints nothing; `-o -` is standard output. The DAG's fields are in [the DAG format](spitdag.md).
 
 <!-- spit-doc: fragment -->
 
@@ -76,10 +76,10 @@ spit dag pipeline.spit --root data --output-root results -o pipeline.spitdag
 ```
 
 - **A recipe** (`.spitin`) names its pipeline, its dataset root and its output root, and supplies the dataset's `inputs`, exclusions, requirements, preferences, tools and review sheets. It takes no `--root` or `--output-root`.
-- **A pipeline** (`.spit`) plans on its own when it declares its `root`, or with `--root DIR`. `--output-root DIR` sets where outputs go. A root declared both in the pipeline and on the command line is an error.
-- `spit dag PIPELINE INVENTORY` plans a pipeline over a saved inventory of inputs instead of discovering them.
+- **A pipeline** (`.spit`) resolves on its own when it declares its `root`, or with `--root DIR`. `--output-root DIR` sets where outputs go. A root declared both in the pipeline and on the command line is an error.
+- `spit dag PIPELINE INVENTORY` resolves a pipeline over a saved inventory of inputs instead of discovering them.
 
-`dag` fails, with exit status 2, when a job's input is missing or a recipe rule fails. It prints the cause on standard error, such as `cal: missing input for calibrate at station=b`. A plan is all or nothing: fix the data or exclude it in the recipe, then plan again.
+`dag` fails, with exit status 2, when a job's input is missing or a recipe rule fails. It prints the cause on standard error, such as `cal: missing input for calibrate at station=b`. A DAG is all or nothing: fix the data or exclude it in the recipe, then run `spit dag` again.
 
 ## A practical sequence
 

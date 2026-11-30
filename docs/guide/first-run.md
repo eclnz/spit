@@ -1,6 +1,6 @@
 # First run
 
-SPIT reads a pipeline and its input files, plans concrete jobs, and saves them for a runner. This example sorts three text files and merges each group's sorted files.
+SPIT reads a pipeline and its input files, resolves concrete jobs, and saves them in a DAG for a runner. This example sorts three text files and merges each group's sorted files.
 
 ## Install
 
@@ -16,7 +16,7 @@ spit --version
 spit-bash --help
 ```
 
-After updating the checkout, reinstall the runner with `uv tool install --reinstall ./runner`. SPIT plans work; `spit-bash` executes it locally or through Slurm.
+After updating the checkout, reinstall the runner with `uv tool install --reinstall ./runner`. SPIT resolves the work; `spit-bash` executes it locally or through Slurm.
 
 ## Write a pipeline
 
@@ -77,7 +77,7 @@ cat output/merged/group=alpha.txt
 cat output/merged/group=beta.txt
 ```
 
-The plan has three sort jobs and two merge jobs. The alpha output has `apple`, `banana` and `pear` on separate lines; beta has `yak` and `zebra`. Run again to reuse the outputs, or edit an input and plan again to see which jobs need to run.
+The DAG has three sort jobs and two merge jobs. The alpha output has `apple`, `banana` and `pear` on separate lines; beta has `yak` and `zebra`. Run again to reuse the outputs, or edit an input and run `spit-bash plan` again to see which jobs need to run.
 
 ## How the files fit
 
@@ -86,11 +86,11 @@ flowchart LR
     P["pipeline .spit"] --> C["spit dag"]
     R["recipe .spitin"] --> C
     I["input files"] --> C
-    C --> D["plan .spitdag"]
+    C --> D["DAG .spitdag"]
     D --> B["spit-bash run"]
     B --> O["output files"]
 ```
 
-A pipeline describes the work, a recipe locates its dataset, and a plan binds each job to concrete inputs, outputs and commands. A runner reads the plan. A pipeline may give its own `root` and source paths, in which case it needs no recipe.
+A pipeline describes the work, a recipe locates its dataset, and the DAG binds each job to concrete inputs, outputs and commands. A runner reads the DAG. A pipeline may give its own `root` and source paths, in which case it needs no recipe.
 
 The [weather walkthrough](walkthrough.md) develops a complete analysis. The [reference catalog](../examples.md) contains larger pipelines to inspect and adapt.
