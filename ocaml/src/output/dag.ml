@@ -231,13 +231,13 @@ let dependents resolved =
     resolved.jobs;
   dependents
 
-let review_targets resolved name =
+let review_targets resolved kind name =
   let found = ref [] in
   let add target = if not (List.mem target !found) then found := target :: !found in
   let reviewed settings applies =
     List.exists
       (fun (used : gate_use) -> ref_name used.gate = name)
-      (Artifact_check.uses ~kind:Gate_kind.Review settings applies)
+      (Artifact_check.uses ~kind settings applies)
   in
   Array.iter
     (fun (job : job) ->
@@ -274,8 +274,8 @@ let review_targets resolved name =
     resolved.jobs;
   List.rev !found
 
-let review_json with_ids resolved paths files name =
-  let targets = review_targets resolved name in
+let review_json with_ids resolved paths files (kind, name) =
+  let targets = review_targets resolved kind name in
   let dims id = (Data.product resolved.checked (Data.artifact resolved id).product).dims in
   let dimensions =
     match targets with
@@ -288,6 +288,7 @@ let review_json with_ids resolved paths files name =
   Object
     [
       ("name", Text name);
+      ("kind", Text (gate_word kind));
       ("file", option str (List.assoc_opt name files));
       ("dimensions", strings (List.map (symbol_text resolved.checked.symbols) dimensions));
       ( "targets",
@@ -442,7 +443,7 @@ let write ?(tools = []) ?(reviews = []) ?(removed = []) resolved paths ~root ~ou
   Ok
     (Object
        [
-         ("version", Number 19);
+         ("version", Number 20);
          ("generator", Object [ ("name", Text "spit"); ("version", Text Version.value) ]);
          ("root", option str root);
          ("output_root", option str output_root);
@@ -459,7 +460,10 @@ let write ?(tools = []) ?(reviews = []) ?(removed = []) resolved paths ~root ~ou
              (List.map
                 (review_json with_ids resolved paths reviews)
                 (List.filter_map
-                   (function Review name -> Some name | _ -> None)
+                   (function
+                     | Review name -> Some (Gate_kind.Review, name)
+                     | Flag name -> Some (Gate_kind.Flag, name)
+                     | Check _ | Screen _ -> None)
                    resolved.checked.pipeline.syntax.gates)
              @ product_reviews) );
          ( "pipeline_files",

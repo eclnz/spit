@@ -46,7 +46,7 @@ let empty_exports () =
     types = Hashtbl.create 8;
   }
 
-let gate_name = function Check t | Screen t -> t.name | Review name -> name
+let gate_name = function Check t | Screen t -> t.name | Review name | Flag name -> name
 
 let own_exports prefix pipeline =
   let exports = empty_exports () in

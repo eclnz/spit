@@ -174,7 +174,7 @@ let render_values state dims values =
 let defers_missing state =
   state.checked.reviews <> []
   || List.exists
-       (function Review _ | Screen _ -> true | Check _ -> false)
+       (function Review _ | Flag _ | Screen _ -> true | Check _ -> false)
        state.checked.pipeline.syntax.gates
 
 let matching_inputs state inputs entities =

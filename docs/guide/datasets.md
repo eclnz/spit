@@ -185,6 +185,43 @@ Use dimensions that identify the reviewed candidates. Rejected members are remov
 
 Named review gates can also be declared with `review: inspected`, attached through descriptor or default lists such as `review: [inspected]`, and assigned with `review inspected: "qc/inspected.csv"`. Product reviews avoid a separate gate name when the product itself is what the person judges.
 
+## Flags
+
+A flag drops data that failed quality control, found while the analysis goes on: a subject who moved during a scan, a sensor that stuck. Unlike a review, it needs no verdict for everything. Its sheet lists only what fails, and everything it does not list goes through, so new data is never held for one. Declare a flag and attach it where `review:` can go, such as to a source:
+
+```spit
+flag: motion
+source scan: FILE(Image, ext: ".nii.gz", dims: [sub, ses], flag: [motion])
+    path: "{sub}/{ses}/scan"
+```
+
+The recipe names its sheet:
+
+<!-- spit-doc: recipe
+--- study.spit
+flag: motion
+source scan: FILE(Image, ext: ".nii.gz", dims: [sub, ses], flag: [motion])
+    path: "{sub}/{ses}/scan"
+-->
+
+```spit
+pipeline: "study.spit"
+root: "data"
+flag motion: "qc/motion.csv"
+```
+
+The sheet has a column for each dimension it names and a `reason`, and no `verdict`: each row drops what it names. An empty cell covers every value of its dimension, so the second row drops both of subject 11's sessions:
+
+```csv
+sub,ses,reason
+06,b,moved during the scan
+11,,withdrew
+```
+
+A dropped artifact is left out as a rejected one is: work that needs it is not required, and collections leave it out. The run's summary lists each with its line and reason. A missing sheet drops nothing, and the runner never writes to one, so a script that finds problems can write the sheet too. Editing the sheet changes what is dropped on the next run, and work that read the changed data runs again.
+
+Use a flag for data that is part of the dataset but failed, and a recipe's [`exclude:`](#exclusions) for data that was never meant to be part of it.
+
 ## Tool environments
 
 A recipe's `tools: "tools.spitenv"` names identities for the pipeline's declared tools. An environment file contains:

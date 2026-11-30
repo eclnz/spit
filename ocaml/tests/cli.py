@@ -103,7 +103,7 @@ with tempfile.TemporaryDirectory(prefix="spit-cli-") as temporary:
     inventory.write_text("root data\nsources:\n    raw[subject=a,run=2]\n    raw[subject=a,run=10]\n")
     document = run("dag", pipeline, inventory).stdout
     parsed = json.loads(document)
-    assert parsed["version"] == 19
+    assert parsed["version"] == 20
     assert parsed["generator"] == {"name": "spit", "version": version}
     assert run("dag", pipeline, inventory, "-o", "-").stdout == document
     for option in ("-o", "--output"):
@@ -118,7 +118,7 @@ with tempfile.TemporaryDirectory(prefix="spit-cli-") as temporary:
     run("dag", pipeline, inventory, "--unknown", success=False)
     run("dag", pipeline, inventory, "-o", output, "-o", output, success=False)
 
-print("CLI checks passed: version, help, file/stdout DAG output, v19 schema and failure handling.")
+print("CLI checks passed: version, help, file/stdout DAG output, v20 schema and failure handling.")
 
 with tempfile.TemporaryDirectory(prefix="spit-recipe-") as temporary:
     folder = Path(temporary).resolve()

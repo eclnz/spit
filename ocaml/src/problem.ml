@@ -196,6 +196,7 @@ type t =
   | View_member_outside of { view : string; member : string; path : string }
   | Inside_output_folder of { product : string; folder : string; path : string }
   | Review_unknown of string
+  | Flag_unknown of string
   | Review_evidence_unknown of { product : string; evidence : string }
   | Review_evidence_dimension of { product : string; evidence : string; dimension : string }
   | Review_dependency_cycle of string list
@@ -207,6 +208,8 @@ type t =
   | Exclusion_matches_nothing of string
   | Requirement_failed of { rule : string; group : string; found : string }
   | Review_arguments of string
+  | Flag_arguments of string
+  | Recipe_flag_unknown of string
   | Recipe_review_unknown of string
   | Recipe_review_twice of string
 
@@ -569,7 +572,8 @@ let parts = function
       ("recipe", Printf.sprintf "`%s` fails for [%s], which has %s" rule group found)
   | Screen_unknown name -> (name, "unknown screen")
   | Review_unknown name ->
-      (name, "unknown review: declare it with `review " ^ name ^ "` in the pipeline")
+      (name, "unknown review: declare it with `review: " ^ name ^ "` in the pipeline")
+  | Flag_unknown name -> (name, "unknown flag: declare it with `flag: " ^ name ^ "` in the pipeline")
   | Review_evidence_unknown { product; evidence } ->
       (product, "unknown evidence product `" ^ evidence ^ "`")
   | Review_evidence_dimension { product; evidence; dimension } ->
@@ -579,6 +583,8 @@ let parts = function
   | Review_evidence_missing { product; evidence } ->
       (product, "has no matching evidence from `" ^ evidence ^ "`")
   | Review_arguments name -> (name, "a review takes no arguments: write `" ^ name ^ "`")
+  | Flag_arguments name -> (name, "a flag takes no arguments: write `" ^ name ^ "`")
+  | Recipe_flag_unknown name -> (name, "the recipe names a flag the pipeline does not declare")
   | Recipe_review_unknown name -> (name, "the recipe names a review the pipeline does not declare")
   | Recipe_review_twice name -> (name, "the recipe gives this review's file twice")
   | Inside_output_folder { product; folder; path } ->

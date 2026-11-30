@@ -32,8 +32,8 @@ let descriptor value =
   let name, args = Schema.call value in
   let parameters =
     match name with
-    | "FILE" -> [ "type"; "ext"; "dims"; "under"; "check"; "screen"; "review" ]
-    | "FOLDER" -> [ "type"; "dims"; "seed"; "check"; "screen"; "review" ]
+    | "FILE" -> [ "type"; "ext"; "dims"; "under"; "check"; "screen"; "review"; "flag" ]
+    | "FOLDER" -> [ "type"; "dims"; "seed"; "check"; "screen"; "review"; "flag" ]
     | "VIEW" -> [ "type" ]
     | _ -> fail value.span "expected an artifact description"
   in
@@ -72,7 +72,11 @@ let gate value =
         args;
   }
 
-let gate_kind = function "check" -> Gate_kind.Check | "screen" -> Screen | _ -> Review
+let gate_kind = function
+  | "check" -> Gate_kind.Check
+  | "screen" -> Screen
+  | "flag" -> Flag
+  | _ -> Review
 
 let gates target fields =
   List.filter_map
@@ -84,7 +88,7 @@ let gates target fields =
             value = Setting.Gate (gate_kind key, target, List.map gate (Schema.list_value v));
           })
         (List.assoc_opt key fields))
-    [ "check"; "screen"; "review" ]
+    [ "check"; "screen"; "review"; "flag" ]
 
 let script (entry : entry) =
   match entry.shell with
@@ -185,7 +189,7 @@ let setting operation artifact (entry : entry) =
         | _ -> List.map Schema.name_value (Schema.list_value value)
       in
       wrap (Setting.Product_review (name, evidence))
-  | ("check" | "screen" | "review") as key ->
+  | ("check" | "screen" | "review" | "flag") as key ->
       wrap
         (Setting.Gate
            (gate_kind key, artifact, List.map gate (Schema.list_value (Schema.entry_value entry))))
@@ -549,6 +553,12 @@ let lower document =
                   {
                     p with
                     gates = Review (Schema.name_value (Schema.entry_value entry)) :: p.gates;
+                  }
+            | "flag" ->
+                pipeline :=
+                  {
+                    p with
+                    gates = Flag (Schema.name_value (Schema.entry_value entry)) :: p.gates;
                   }
             | "check" | "screen" ->
                 let name = Schema.one_name entry in

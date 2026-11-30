@@ -10,6 +10,7 @@ type t = {
   output : string option;
   paths : (string * pattern) list;
   reviews : (string * string) list;
+  flags : (string * string) list;
   contexts : pattern option;
   default : pattern option;
   rules : R.rules;
@@ -72,7 +73,8 @@ let parse source =
   | [] -> (
       try
         let pipeline = ref None and tools = ref None and root = ref None and output = ref None in
-        let paths = ref [] and reviews = ref [] and contexts = ref None and default = ref None in
+        let paths = ref [] and reviews = ref [] and flags = ref [] in
+        let contexts = ref None and default = ref None in
         let exclusions = ref [] and preferences = ref [] and requirements = ref [] in
         List.iter
           (fun (entry : T.entry) ->
@@ -83,6 +85,7 @@ let parse source =
             | "root" -> root := Some (text ())
             | "output" -> output := Some (text ())
             | "review" -> reviews := (Schema.one_name entry, text ()) :: !reviews
+            | "flag" -> flags := (Schema.one_name entry, text ()) :: !flags
             | "inputs" ->
                 List.iter
                   (fun (child : T.entry) ->
@@ -139,6 +142,7 @@ let parse source =
                 output = !output;
                 paths = List.rev !paths;
                 reviews = List.rev !reviews;
+                flags = List.rev !flags;
                 contexts = !contexts;
                 default = !default;
                 rules =

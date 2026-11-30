@@ -115,9 +115,23 @@ def _plural(count: int, word: str) -> str:
     return f"{count} {word}{'' if count == 1 else 's'}"
 
 
+def _flag_line(review: Review) -> str:
+    if review.file is None:
+        return f'  no file lists what it flags; name one in the recipe with `flag {review.name}: "FILE"`'
+    if not review.found:
+        return f"  nothing is flagged: {review.file} is missing"
+    line = f"  flagged in {review.file}, which holds {_plural(review.verdicts, 'row')}"
+    if review.unmatched:
+        lines = ", ".join(str(number) for number in review.unmatched)
+        line += f"; {_plural(len(review.unmatched), 'row')} matched no artifact (line{'s' if len(review.unmatched) > 1 else ''} {lines})"
+    return line
+
+
 def _file_line(review: Review, created: set[Path], added: dict[Path, int]) -> str:
     if review.file is None:
-        return f"  no file holds its verdicts; name one in the recipe with `review {review.name} from FILE`"
+        return f'  no file holds its verdicts; name one in the recipe with `review {review.name}: "FILE"`'
+    if review.flag:
+        return _flag_line(review)
     if review.file in created:
         return f"  record verdicts in {review.file}, created by this run"
     if review.file in added:
@@ -178,11 +192,14 @@ def review_lines(
             continue
         rejected = [entry.target for entry in report.targets if isinstance(entry, Rejected)]
         held = len(report.targets) - len(rejected)
-        counts = f"{len(rejected)} rejected, {held} held"
-        lines.append(f"review `{review.name}`: {counts}")
+        if review.flag:
+            lines.append(f"flag `{review.name}`: {len(rejected)} dropped")
+        else:
+            lines.append(f"review `{review.name}`: {len(rejected)} rejected, {held} held")
         lines.append(_file_line(review, made, added or {}))
         for target in rejected:
-            line = f"  rejected {target.identity}" + (f" (line {target.line})" if target.line else "")
+            word = "dropped" if review.flag else "rejected"
+            line = f"  {word} {target.identity}" + (f" (line {target.line})" if target.line else "")
             lines.append(line + (f": {target.reason}" if target.reason else ""))
         waiting = [entry for entry in report.targets if isinstance(entry, Waiting)]
         ready = [entry for entry in waiting if entry.readiness is Readiness.READY]

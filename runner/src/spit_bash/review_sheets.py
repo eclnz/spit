@@ -33,7 +33,7 @@ def prepare_sheets(
     sheets: dict[Path, dict[str, dict[str, str]]] = {}
     for report in reports:
         path = report.review.file
-        if path is None or (report.review.found and not report.review.generated):
+        if path is None or report.review.flag or (report.review.found and not report.review.generated):
             continue
         dimensions[path] = report.review.dimensions
         for target in report.targets:

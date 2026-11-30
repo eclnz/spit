@@ -5,7 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, JsonValue, model_validator
 
-VERSION = 19
+VERSION = 20
+READ = (18, 19, VERSION)
 
 
 class SchemaModel(BaseModel):
@@ -217,6 +218,7 @@ class ReviewTarget(SchemaModel):
 
 class Review(SchemaModel):
     name: NonEmpty
+    kind: Literal["review", "flag"] = "review"
     file: NonEmpty | None
     dimensions: list[NonEmpty]
     targets: list[ReviewTarget]
@@ -286,10 +288,10 @@ class SpitDag(SchemaModel):
     @classmethod
     def _version(cls, data: object) -> object:
         version = data.get("version") if isinstance(data, dict) else None
-        if version not in (18, VERSION):
+        if version not in READ:
             raise ValueError(
-                f"spit-bash reads versions 18 and {VERSION} of the DAG format, not {version}; "
-                f"use a spit and spit-bash that match"
+                f"spit-bash reads versions {', '.join(map(str, READ[:-1]))} and {VERSION} of the DAG format, "
+                f"not {version}; use a spit and spit-bash that match"
             )
         return data
 
@@ -297,6 +299,6 @@ class SpitDag(SchemaModel):
     def _review_evidence(self) -> SpitDag:
         for review in self.reviews:
             for target in review.targets:
-                if target.evidence is not None and (self.version != VERSION or target.input is not None):
-                    raise ValueError("review evidence requires a product-wide target and DAG version 19")
+                if target.evidence is not None and (self.version < 19 or target.input is not None):
+                    raise ValueError("review evidence requires a product-wide target and DAG version 19 or later")
         return self

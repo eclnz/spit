@@ -911,7 +911,7 @@ review second: "second.csv"
             'stage analysis:\n    product last: finish(made)\n        path: "last/{sub}"',
         )
         dag = self.saved(pipeline)
-        self.assertEqual(json.loads(Path(dag).read_text())["version"], 19)
+        self.assertEqual(json.loads(Path(dag).read_text())["version"], 20)
         report = self.run_saved(dag, "--stage", "analysis")
         self.assertIn("held for review", report)
         self.assertTrue(self.csv.exists())

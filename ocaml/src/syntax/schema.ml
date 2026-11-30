@@ -185,8 +185,8 @@ let rec descriptor context value =
   else
     let parameters =
       match name with
-      | "FILE" -> [ "type"; "ext"; "dims"; "under"; "check"; "screen"; "review" ]
-      | "FOLDER" -> [ "type"; "dims"; "seed"; "check"; "screen"; "review" ]
+      | "FILE" -> [ "type"; "ext"; "dims"; "under"; "check"; "screen"; "review"; "flag" ]
+      | "FOLDER" -> [ "type"; "dims"; "seed"; "check"; "screen"; "review"; "flag" ]
       | "VIEW" -> [ "type" ]
       | _ -> require value "expected FILE(...), FOLDER(...) or VIEW(...)"
     in
@@ -196,7 +196,7 @@ let rec descriptor context value =
     optional "ext" (extension ~list:(context = `Input)) fields;
     if name = "FILE" && context <> `Output && not (List.mem_assoc "ext" fields) then
       require value "file sources and input ports must state their extension explicitly";
-    List.iter (fun key -> optional key gates fields) [ "check"; "screen"; "review" ];
+    List.iter (fun key -> optional key gates fields) [ "check"; "screen"; "review"; "flag" ];
     optional "dims"
       (fun v ->
         if context <> `Source then require v "dimensions belong to sources or products, not ports";
@@ -388,7 +388,7 @@ let artifact_child entry =
   | "type" -> type_value value
   | "dims" -> each_name value
   | "review" -> ( match value.node with Boolean true -> () | _ -> each_name value)
-  | "check" | "screen" -> gates value
+  | "check" | "screen" | "flag" -> gates value
   | _ -> fail entry.span "unknown artifact setting"
 
 let default_setting entry =
@@ -401,7 +401,7 @@ let default_setting entry =
     | "path" -> path value
     | "ext" -> extension value
     | "entities" -> entity_format value
-    | "check" | "screen" | "review" -> gates value
+    | "check" | "screen" | "review" | "flag" -> gates value
     | "uses" -> tools value
     | "anchored" -> ignore (bool_value value)
     | "cores" -> if integer value < 1 then require value "cores is a positive whole number"
@@ -445,7 +445,7 @@ let rec pipeline context entry =
         if String.uppercase_ascii callee = callee then
           fail entry.span "a product calls a user operation";
         List.iter (fun (a : argument) -> selection a.value) args;
-        children [ "path"; "type"; "dims"; "check"; "screen"; "review"; "outputs" ] entry;
+        children [ "path"; "type"; "dims"; "check"; "screen"; "review"; "flag"; "outputs" ] entry;
         List.iter
           (fun child ->
             if child.keyword.value = "outputs" then (
@@ -458,7 +458,7 @@ let rec pipeline context entry =
                          (fun (name : string located) -> name.value = output.keyword.value)
                          entry.names)
                   then fail output.span "unknown bound output";
-                  children [ "path"; "type"; "dims"; "check"; "screen"; "review" ] output;
+                  children [ "path"; "type"; "dims"; "check"; "screen"; "review"; "flag" ] output;
                   List.iter artifact_child output.children)
                 child.children)
             else artifact_child child)
@@ -518,7 +518,7 @@ let rec pipeline context entry =
         | Some value -> require value "gate parameters use parentheses");
         children [ "command" ] entry;
         if entry.children = [] then fail entry.span "a check or screen needs a command"
-    | "review" ->
+    | "review" | "flag" ->
         no_names entry;
         no_children entry;
         ignore (name_value (entry_value entry))
@@ -566,7 +566,7 @@ let recipe entry =
           no_children child;
           ignore (text_value (entry_value child)))
         entry.children
-  | "review" ->
+  | "review" | "flag" ->
       ignore (one_name entry);
       no_children entry;
       ignore (text_value (entry_value entry))
@@ -647,10 +647,11 @@ let validate kind document =
         values entry;
         let key = entry.keyword.value in
         let singleton_key =
-          if key = "review" && kind = Recipe then "review " ^ one_name entry else key
+          if (key = "review" || key = "flag") && kind = Recipe then key ^ " " ^ one_name entry
+          else key
         in
         (if
-           (key = "review" && kind = Recipe)
+           ((key = "review" || key = "flag") && kind = Recipe)
            || List.mem key
                 (match kind with
                 | Pipeline -> [ "types"; "root"; "output"; "dimensions" ]

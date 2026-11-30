@@ -1,5 +1,5 @@
 module Gate_kind = struct
-  type t = Check | Screen | Review
+  type t = Check | Screen | Review | Flag
 end
 
 type span = { source : string; start : int; finish : int }
@@ -35,7 +35,7 @@ type script = { span : span; indent : int; commands : command list }
 
 type test = { name : string; params : string list; script : script }
 
-type gate_def = Check of test | Screen of test | Review of string
+type gate_def = Check of test | Screen of test | Review of string | Flag of string
 
 type gate_use = {
   gate : reference;
@@ -181,7 +181,11 @@ type pipeline = {
   global : scope;
 }
 
-let gate_word = function Gate_kind.Check -> "check" | Screen -> "screen" | Review -> "review"
+let gate_word = function
+  | Gate_kind.Check -> "check"
+  | Screen -> "screen"
+  | Review -> "review"
+  | Flag -> "flag"
 
 type problem =
   | Syntax_error of string

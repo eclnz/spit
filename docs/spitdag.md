@@ -1,6 +1,6 @@
 # The `.spitdag` format
 
-A `.spitdag` is what `spit dag` prints, or writes with `-o`: every job a pipeline resolves to over one dataset, each with its files and its commands. A backend that runs the jobs reads nothing else: no pipeline, path rule or command template. SPIT writes version 19. `spit-bash --dag-version` prints the latest version the runner reads, and `spit-bash plan --verbose` gives a readable view of the jobs.
+A `.spitdag` is what `spit dag` prints, or writes with `-o`: every job a pipeline resolves to over one dataset, each with its files and its commands. A backend that runs the jobs reads nothing else: no pipeline, path rule or command template. SPIT writes version 20. `spit-bash --dag-version` prints the latest version the runner reads, and `spit-bash plan --verbose` gives a readable view of the jobs.
 
 ## Document
 
@@ -112,6 +112,7 @@ A [review](guide/datasets.md#human-review) names the product that receives human
 ```json
 {
   "name": "summary",
+  "kind": "review",
   "file": "/study/qc/looked_at.csv",
   "dimensions": ["sub"],
   "targets": [
@@ -120,6 +121,7 @@ A [review](guide/datasets.md#human-review) names the product that receives human
 }
 ```
 
+- `kind` is `review` or `flag`. A review needs a verdict for each target, and holds a target whose verdict is pending. A flag's file lists only what fails: each row, by dimension values, rejects the targets it names, with its `reason`, and a target no row names is open. A flag's file has no `verdict` column, and a runner never writes to it. A DAG before version 20 has no `kind`, and every entry is a review.
 - `file` is the recipe-relative reference resolved to an absolute path, or `null` for a review with no file.
 - `dimensions` contains the permitted CSV dimension columns, defined by the product the review judges.
 - SPIT writes `input: null` to apply verdicts to every ordinary reader. Older DAGs can contain `input: {"job": N, "port": P}` to apply them to one job and zero-based input port.
@@ -452,3 +454,4 @@ What each version added, for a reader that must know which fields to expect.
 - Version 17 added runtime gates and collection members.
 - Version 18 added [calculations](#calculations).
 - Version 19 added bound [review evidence](#reviews).
+- Version 20 added each review's `kind`, for [flags](#reviews).

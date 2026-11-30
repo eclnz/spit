@@ -56,16 +56,20 @@ class Sheet:
         return next((row for row in reversed(rows) if row.revision in accepted), None)
 
 
-def _read(path: Path, dimensions: list[str], recorded: dict[str, Recorded]) -> Sheet:
+def _read(path: Path, dimensions: list[str], recorded: dict[str, Recorded], flag: bool = False) -> Sheet:
     groups: dict[tuple[str, ...], dict[tuple[str, ...], list[Row]]] = {}
     line = 1
     try:
         with path.open(encoding="utf-8-sig", newline="") as source:
             reader = csv.reader(source, strict=True)
             header = [cell.strip() for cell in next(reader, [])]
-            if "verdict" not in header or len(set(header)) != len(header):
+            if len(set(header)) != len(header):
+                raise ValueError("expected a header row with distinct columns")
+            if flag and "verdict" in header:
+                raise ValueError("a flag sheet lists what fails, so it has no `verdict` column")
+            if not flag and "verdict" not in header:
                 raise ValueError("expected a header row with distinct columns including `verdict`")
-            generated = ARTIFACT_COLUMN in header and EVIDENCE_COLUMN in header
+            generated = not flag and ARTIFACT_COLUMN in header and EVIDENCE_COLUMN in header
             revisioned = generated
             in_sheet = generated and REVISION_COLUMN in header
             ordered: dict[str, list[Row | None]] = {}
@@ -85,7 +89,7 @@ def _read(path: Path, dimensions: list[str], recorded: dict[str, Recorded]) -> S
                 if len(cells) != len(header):
                     raise ValueError(f"expected {len(header)} cells, found {len(cells)}")
                 fields = dict(zip(header, (cell.strip() for cell in cells)))
-                word = fields.pop("verdict")
+                word = Verdict.FAIL.value if flag else fields.pop("verdict")
                 if revisioned:
                     identity = fields[ARTIFACT_COLUMN]
                     revision = fields[REVISION_COLUMN] if in_sheet else None
@@ -227,7 +231,10 @@ def read_reviews(
         path = None if review.file is None else Path(review.file).resolve()
         if path is not None and path not in sheets:
             dimensions = sorted(dimensions_by_file[path])
-            sheets[path] = (dimensions, _read(path, dimensions, (record or {}).get(str(path), {})))
+            sheets[path] = (
+                dimensions,
+                _read(path, dimensions, (record or {}).get(str(path), {}), review.kind == "flag"),
+            )
         sheet = Sheet(False, {}) if path is None else sheets[path][1]
         unmatched = {row.line for group in sheet.groups.values() for rows in group.values() for row in rows}
         if sheet.revisions is not None:
@@ -257,7 +264,7 @@ def read_reviews(
             unmatched.difference_update(row.line for row in rows)
             bound = None if target.evidence is None else evidence[(review.name, artifact.path)]
             evidence_paths = tuple(item.path for item in target.evidence_artifacts)
-            revisioned = (not sheet.found or sheet.revisions is not None) and path is not None
+            revisioned = review.kind != "flag" and (not sheet.found or sheet.revisions is not None) and path is not None
             makers = set(bound.makers if bound is not None else ())
             if (maker := producers.paths.get(artifact.path)) is not None:
                 makers.add(maker)
@@ -274,7 +281,7 @@ def read_reviews(
             elif rows:
                 row = rows[0]
             admission = (
-                (Admission.OPEN if bound is None and scope in screened else Admission.HELD)
+                (Admission.OPEN if review.kind == "flag" or (bound is None and scope in screened) else Admission.HELD)
                 if row is None
                 else (Admission.OPEN if row.verdict is Verdict.PASS else Admission.REJECTED)
             )
@@ -320,6 +327,7 @@ def read_reviews(
                 () if path is None else tuple(sheets[path][0]),
                 sheet.generated,
                 tuple(judged),
+                review.kind == "flag",
             )
         )
     return ReviewDecisions(scopes, tuple(reports), overrides, dict(needs), select_pending, frozenset(review_makers))

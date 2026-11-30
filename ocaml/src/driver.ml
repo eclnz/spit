@@ -154,6 +154,9 @@ let recipe path =
         (fun (review : Data.product_review) -> (Data.product checked review.candidate).name)
         checked.reviews
   in
+  let flagged =
+    List.filter_map (function Ast.Flag name -> Some name | _ -> None) checked.pipeline.syntax.gates
+  in
   let* reviews =
     one
       (read_list
@@ -162,5 +165,14 @@ let recipe path =
            else error (Problem.Recipe_review_unknown name))
          recipe.reviews)
   in
+  let* flags =
+    one
+      (read_list
+         (fun (name, file) ->
+           if List.mem name flagged then Ok (name, absolute folder file)
+           else error (Problem.Recipe_flag_unknown name))
+         recipe.flags)
+  in
+  let reviews = reviews @ flags in
   discover_dag ~tools ~reviews ?contexts:recipe.contexts ~rules:recipe.rules checked root output
     pipeline_folder
