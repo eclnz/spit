@@ -39,6 +39,23 @@ let tests =
         ( Recipe "pipeline: \"pipeline.spit\"\nroot: \"data\"\nreview motion: \"qc/motion.csv\"\n",
           [ problems [ Problem.Recipe_review_unknown "motion" ] ] );
       ];
+    test ~sources:[] ~datasets:[]
+      ~files:[ "input/allotment.txt"; "input/garden.txt" ]
+      ~texts:[] "a_recipe_names_a_reviews_file_with_review_not_flag"
+      "review: looked_at\n\
+       operation tidy: (list: FILE(Lines, ext: \".txt\")) -> FILE(Lines, ext: \"\", review: \
+       [looked_at])\n\
+      \    command:\n\
+      \        sort -u {list} > {output}\n\
+       default entities: ENTITY_FORMAT(assignment: \"=\", separator: \"_\")\n\
+       default path: \"out/{PRODUCT()}[/{ENTITIES()}]\"\n\
+       source list: FILE(Lines, ext: \".txt\", dims: [plot])\n\
+      \    path: \"input/{plot}\"\n\
+       product tidied: tidy(list)\n"
+      [
+        ( Recipe "pipeline: \"pipeline.spit\"\nroot: \"data\"\nflag looked_at: \"qc/looked_at.csv\"\n",
+          [ problems [ Problem.Recipe_flag_unknown "looked_at" ] ] );
+      ];
     test ~sources:[] ~datasets:[] ~files:[] ~texts:[] "an_undeclared_flag_is_an_error"
       "source list: FILE(Lines, ext: \".txt\", dims: [plot], flag: [motion])\n\
       \    path: \"input/{plot}\"\n"

@@ -71,6 +71,26 @@ class IdentityTests(unittest.TestCase):
         (self.root / "qc.csv").write_text("sub,ses,reason\n")
         self.assertEqual(self.run_with()[1], "kept,kept,dropped")
 
+    def test_a_member_waiting_for_review_holds_the_job(self):
+        spit = os.environ.get("SPIT")
+        if not spit:
+            self.skipTest("set SPIT to the compiler")
+        pipeline = PIPELINE.replace("@status@", "").replace(
+            "report(subject[vary: [sub]],", "report(scan[vary: [sub, ses]],"
+        )
+        pipeline = pipeline.replace('    path: "out/{sub}"\n', '    path: "out/{sub}"\n    review: true\n')
+        (self.root / "pipeline.spit").write_text(pipeline)
+        (self.root / "recipe.spitin").write_text(RECIPE + 'review subject: "checked.csv"\n')
+        dag = self.root / "jobs.spitdag"
+        process = subprocess.run(
+            [spit, "dag", str(self.root / "recipe.spitin"), "-o", str(dag)], capture_output=True, text=True
+        )
+        self.assertEqual(process.returncode, 0, process.stderr)
+        code, out, err = call("run", str(dag))
+        self.assertEqual(code, 0, err)
+        self.assertFalse((self.root / "summary.txt").exists())
+        self.assertIn("held for review", out + err)
+
 
 if __name__ == "__main__":
     unittest.main()
