@@ -317,6 +317,19 @@ def report_failures(dag: Dag, summary: Summary, verbose: bool) -> None:
             print(f"[{result.job.id}] not run: job {result.caused_by} failed", file=sys.stderr)
 
 
+def evidence_note(rows: int) -> str:
+    return f"updated the evidence paths of {_count(rows, 'row')} in the review sheets to where the files now are"
+
+
+def move_summary(moved: int, failed: int, left: int) -> str:
+    line = f"{_count(moved, 'job')} moved" if moved else "nothing to move"
+    if failed:
+        line += f", {_count(failed, 'job')} could not be moved"
+    if left:
+        return line + f"; {_count(left, 'job')} still to run: `spit-bash run` runs them"
+    return line + "; every output is at the path the pipeline gives"
+
+
 def summary_line(summary: Summary, held: int = 0, rejected: int = 0, current_rejected: int = 0) -> str:
     not_run = len(summary.not_run)
     line = (

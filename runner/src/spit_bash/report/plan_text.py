@@ -164,9 +164,13 @@ def edited_lines(decisions: tuple[Decision, ...]) -> list[str]:
 
 def move_hint(movable: int) -> str:
     return (
-        f"{jobs(movable)} {_agree(movable, 'reruns', 'rerun')} only because "
-        f"{_agree(movable, 'its', 'their')} outputs are recorded at other paths; --move-files moves them instead"
+        f"{jobs(movable)} {_agree(movable, 'has', 'have')} outputs at paths the pipeline no longer gives; "
+        "`spit-bash move` moves them, or `--no-move` makes them again"
     )
+
+
+def waiting_moves(movable: int) -> str:
+    return f"nothing was run: {move_hint(movable)}"
 
 
 def listing(dag: Dag, decisions: tuple[Decision, ...], verbose: bool) -> list[str]:

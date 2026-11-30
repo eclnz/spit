@@ -442,8 +442,14 @@ class CommandLineTests(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def test_plan_lists_the_moves_and_changes_nothing(self):
-        code, out, err = self.main("plan", "--move-files", "--verbose")
-        self.assertEqual((code, err), (0, ""))
+        code, out, err = self.main("plan", "--verbose")
+        self.assertEqual(
+            (code, err),
+            (
+                0,
+                "2 jobs have outputs at paths the pipeline no longer gives; `spit-bash move` moves them, or `--no-move` makes them again\n",
+            ),
+        )
         self.assertEqual(
             out,
             "2 jobs will move their outputs\n"
@@ -454,14 +460,14 @@ class CommandLineTests(unittest.TestCase):
         self.assertFalse((self.root / "derivatives").exists())
 
     def test_plan_and_run_each_plan_once(self):
-        for action in ("plan", "run"):
+        for action in ("plan", "move"):
             with self.subTest(action), unittest.mock.patch.object(workflow, "plan", wraps=plan) as planned:
-                code, _, err = self.main(action, "--move-files")
+                code, _, err = self.main(action)
                 self.assertEqual(code, 0, err)
                 self.assertEqual(planned.call_count, 1)
 
     def test_plan_json_gives_the_moves(self):
-        _, out, _ = self.main("plan", "--move-files", "--json")
+        _, out, _ = self.main("plan", "--json")
         job = json.loads(out)["jobs"][1]
         self.assertEqual(
             (job["status"], job["moves"]), ("place", [{"from": "final.txt", "to": "derivatives/final.txt"}])
@@ -469,26 +475,33 @@ class CommandLineTests(unittest.TestCase):
 
     def test_plan_says_why_a_job_is_not_moved(self):
         (self.root / "final.txt").write_text("edited by hand")
-        _, out, _ = self.main("plan", "--move-files")
+        _, out, _ = self.main("plan")
         self.assertEqual(
             out,
             "1 job can start, 1 job will move its outputs\n"
             "[2] not moved: final.txt is missing or changed since the run\n",
         )
 
-    def test_run_moves_the_files_and_executes_no_job(self):
-        code, out, err = self.main("run", "--move-files")
+    def test_move_moves_the_files_and_executes_no_job(self):
+        code, out, err = self.main("move")
         self.assertEqual(code, 0, err)
         self.assertIn("  [2] moved   op2: final.txt -> derivatives/final.txt\n", err)
         self.assertIn("a tool that wrote those paths", err)
-        self.assertIn("0 done, 2 moved, 0 checked", out)
+        self.assertEqual(out, "2 jobs moved; every output is at the path the pipeline gives\n")
         self.assertFalse((self.root / "final.txt").exists())
         self.assertEqual((self.root / "derivatives/final.txt").stat().st_mtime_ns, self.before)
-        self.assertNotIn("start", out)
-        self.assertEqual(self.main("plan", "--move-files")[1], "all 2 jobs are current\n")
+        self.assertNotIn("start", err)
+        self.assertEqual(self.main("plan")[1], "all 2 jobs are current\n")
 
-    def test_without_migrate_the_jobs_run_and_nothing_is_moved(self):
+    def test_run_waits_for_the_move(self):
         code, out, err = self.main("run")
+        self.assertEqual(code, 1)
+        self.assertIn("nothing was run: 2 jobs have outputs at paths the pipeline no longer gives", err)
+        self.assertTrue((self.root / "final.txt").exists())
+        self.assertFalse((self.root / "derivatives").exists())
+
+    def test_with_no_move_the_jobs_run_and_nothing_is_moved(self):
+        code, out, err = self.main("run", "--no-move")
         self.assertEqual(code, 0, err)
         self.assertNotIn("moved", out)
         self.assertTrue((self.root / "final.txt").exists())

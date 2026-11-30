@@ -281,7 +281,7 @@ SCENARIOS = {
     "failed": Scenario(failing, False, None, 1),
     "cutoff": Scenario(chain, True, edit_source, 2),
     "checks_only": Scenario(sample, True, add_check, 1),
-    "moved": Scenario(sample, True, move_output, 2, ("--move-files",)),
+    "moved": Scenario(sample, True, move_output, 2, extra=(("move",),)),
 }
 
 

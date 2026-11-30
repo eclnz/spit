@@ -45,6 +45,7 @@ class Action(str, Enum):
     PLAN = "plan"
     EXPLAIN = "explain"
     RUN = "run"
+    MOVE = "move"
     ADOPT = "adopt"
     ACCEPT_TOOLS = "accept-tools"
     LOG = "log"
@@ -57,6 +58,7 @@ class Action(str, Enum):
 
 
 PLANS = (Action.PLAN, Action.EXPLAIN, Action.RUN)
+READS = (*PLANS, Action.MOVE)
 
 
 HELP = {
@@ -64,6 +66,8 @@ HELP = {
     Action.EXPLAIN: "explain one job's decision: its recorded and current fingerprint and checks,\n"
     "the files that differ from the record, and the upstream jobs that will rewrite its inputs",
     Action.RUN: "run every job that is not current or blocked, and check current jobs whose checks changed",
+    Action.MOVE: "move the outputs whose paths the pipeline changed to the paths it now gives, running no job;\n"
+    "a job is moved only if its work and inputs are as recorded and its outputs as its run left them",
     Action.ADOPT: "record jobs whose files already exist as current, without running them",
     Action.ACCEPT_TOOLS: "take the tools as they are now as those current jobs ran with, so a tool's upgrade\n"
     "or a new tool reruns no job that has not changed otherwise",
@@ -87,6 +91,7 @@ SUMMARY = {
     Action.PLAN: "say which jobs would run, check, skip or block",
     Action.EXPLAIN: "explain why one job runs, skips or is blocked",
     Action.RUN: "run every job that is not current or blocked",
+    Action.MOVE: "move outputs to the paths the pipeline now gives",
     Action.ADOPT: "record existing outputs as current, without running",
     Action.ACCEPT_TOOLS: "accept upgraded tools without rerunning current jobs",
     Action.LOG: "list each chosen job's logs, newest first",
@@ -215,7 +220,7 @@ def _parser() -> argparse.ArgumentParser:
         )
         if action in PLANS:
             command.add_argument("--force", action="store_true", help="rerun selected command jobs even if current")
-        if action in PLANS:
+        if action in READS:
             command.add_argument(
                 "--compare",
                 choices=[compare.value for compare in Compare],
@@ -227,11 +232,10 @@ def _parser() -> argparse.ArgumentParser:
             )
         if action in PLANS:
             command.add_argument(
-                "--move-files",
+                "--no-move",
                 action="store_true",
-                help="move outputs the state records at other paths to the paths the pipeline now gives,\n"
-                "instead of rerunning their jobs, which `plan` lists as `place`. A tool that writes\n"
-                "its own paths into its output is not rerun, so use this only if yours do not",
+                help="make again the outputs the state records at other paths, rather than planning\n"
+                "to move them with `spit-bash move`; for a tool that writes its own paths into its output",
             )
         if action is Action.STATUS:
             command.add_argument(
@@ -284,14 +288,14 @@ def _parser() -> argparse.ArgumentParser:
             )
         if action is Action.ADOPT:
             command.add_argument("--verbose", action="store_true", help="list every job (default: counts)")
-        if action in (Action.PLAN, Action.RUN):
+        if action in (Action.PLAN, Action.RUN, Action.MOVE):
             command.add_argument(
                 "--verbose",
                 action="store_true",
                 help="list every job, current ones too, and with `run` each job that did not run\n"
                 "(default: counts, and a line for each cause that blocks jobs)",
             )
-        if action in (Action.PLAN, Action.RUN):
+        if action in (Action.PLAN, Action.RUN, Action.MOVE):
             command.add_argument(
                 "-q",
                 "--quiet",
@@ -651,17 +655,39 @@ def _explained_job(args: argparse.Namespace, selected: Selected) -> int:
 def _planning_command(args: argparse.Namespace, selected: Selected, run: runs.Run | None) -> PlanningCommand:
     planning = PlanningOptions(
         compare=Compare(args.compare),
-        forced=selected.matched_ids if args.force else False,
-        move_files=args.move_files,
+        forced=selected.matched_ids if getattr(args, "force", False) else False,
+        move_files=not getattr(args, "no_move", False),
         no_upstream=getattr(args, "no_upstream", False),
-        slurm=args.executor == "slurm",
-        profile=Path(args.profile) if args.profile else None,
+        slurm=getattr(args, "executor", "local") == "slurm",
+        profile=Path(args.profile) if getattr(args, "profile", None) else None,
     )
     if args.action is Action.PLAN:
         return PlanCommand(planning, args.verbose, args.json)
     if args.action is Action.EXPLAIN:
         return ExplainCommand(planning, _explained_job(args, selected))
-    assert args.action is Action.RUN and run is not None, "a run command has its run folder"
+    assert args.action in (Action.RUN, Action.MOVE) and run is not None, "a run or move has its run folder"
+    if args.action is Action.MOVE:
+        return RunCommand(
+            planning=planning,
+            options=Options(
+                run=run,
+                cores=1,
+                memory=_machine_memory(),
+                compare=planning.compare,
+                keep_failed=False,
+                enforce_memory=False,
+                timestamp_logs=False,
+                keep_replaced=True,
+            ),
+            verbose=args.verbose,
+            partial=False,
+            bypass_verdicts=False,
+            remove_leftovers=False,
+            confirm_replacements=False,
+            ask_over=0.0,
+            quiet=args.quiet,
+            moves_only=True,
+        )
     return RunCommand(
         planning=planning,
         options=Options(
@@ -799,18 +825,18 @@ def main(argv: list[str] | None = None) -> int:
     state: Store | None = None
     try:
         selection = _selection(args)
-        source = _read_dag(args) if args.action in PLANS else None
+        source = _read_dag(args) if args.action in READS else None
         everything = _load(args, source)
         no_upstream = getattr(args, "no_upstream", False)
         selected = select(everything, selection, no_upstream=no_upstream)
         layout = Layout(Path(args.dir).expanduser().resolve()) if args.dir else everything.layout
-        writes_state = args.action in (Action.RUN, Action.ADOPT, Action.ACCEPT_TOOLS) or (
+        writes_state = args.action in (Action.RUN, Action.MOVE, Action.ADOPT, Action.ACCEPT_TOOLS) or (
             args.action is Action.CLEAN and args.yes
         )
         state = Store(layout.state, write=writes_state)
-        moving = getattr(args, "move_files", False) and bool(everything.reviews)
+        moving = not getattr(args, "no_move", False) and args.action in READS and bool(everything.reviews)
         if source is not None and (everything.review_makers or moving):
-            force = selected.matched_ids if args.force else False
+            force = selected.matched_ids if getattr(args, "force", False) else False
             current = _current_reviews(
                 source,
                 everything,
@@ -842,7 +868,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"recorded the tools as they are now for {accepted} job{'' if accepted == 1 else 's'}", file=sys.stderr
             )
             return 0
-        if args.action in PLANS:
+        if args.action in READS:
             for line in tools.change_lines(tools.saved(layout.tools), dag.tools):
                 print(line, file=sys.stderr)
         if args.action is Action.ADOPT:
@@ -860,14 +886,14 @@ def main(argv: list[str] | None = None) -> int:
 
         with contextlib.ExitStack() as stack:
             run = None
-            if args.action is Action.RUN:
+            if args.action in (Action.RUN, Action.MOVE):
                 run = runs.start(layout.runs, runs.stamp())
                 stack.enter_context(runs.Recording(run))
             command = _planning_command(args, selected, run)
             if isinstance(command, RunCommand) and source is not None and everything.reviews:
                 reviewed = source
                 folder = _runner_folder(args)
-                force = selected.matched_ids if args.force else False
+                force = selected.matched_ids if getattr(args, "force", False) else False
                 compare = Compare(args.compare)
                 command = replace(
                     command,

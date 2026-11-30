@@ -156,3 +156,41 @@ def _accepted(row: dict[str, str]) -> tuple[str, ...]:
 
 def _judged(entry: Recorded | None, count: int, accepted: tuple[str, ...]) -> bool:
     return entry is not None and len(entry.revisions) == count and any(value in entry.revisions for value in accepted)
+
+
+def move_evidence(paths: set[Path], moved: dict[str, str]) -> int:
+    changed = 0
+    for path in sorted(paths):
+        try:
+            with os.fdopen(os.open(path, os.O_RDWR), "r+b") as file:
+                fcntl.flock(file, fcntl.LOCK_EX)
+                original = file.read()
+                text = original.decode("utf-8-sig")
+                rows = list(csv.reader(io.StringIO(text, newline=""), strict=True))
+                if not rows or EVIDENCE_COLUMN not in (cell.strip() for cell in rows[0]):
+                    continue
+                column = [cell.strip() for cell in rows[0]].index(EVIDENCE_COLUMN)
+                edited = 0
+                for cells in rows[1:]:
+                    if len(cells) <= column:
+                        continue
+                    lines = cells[column].split("\n")
+                    renamed = [moved.get(line, line) for line in lines]
+                    if renamed != lines:
+                        cells[column] = "\n".join(renamed)
+                        edited += 1
+                if not edited:
+                    continue
+                ending = "\r\n" if b"\r\n" in original else "\n"
+                out = io.StringIO(newline="")
+                csv.writer(out, lineterminator=ending).writerows(rows)
+                prefix = b"\xef\xbb\xbf" if original.startswith(b"\xef\xbb\xbf") else b""
+                file.seek(0)
+                file.write(prefix + out.getvalue().encode("utf-8"))
+                file.truncate()
+                changed += edited
+        except FileNotFoundError:
+            continue
+        except (OSError, UnicodeDecodeError, csv.Error) as exc:
+            raise DagError(f"cannot update the evidence paths in review file {path}: {exc}") from exc
+    return changed

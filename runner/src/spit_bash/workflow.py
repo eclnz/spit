@@ -9,7 +9,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import confirm, runs, tools
-from .cause import Why
 from .execute.job import prune_emptied
 from .execute.options import Options
 from .execute.scheduler import Result, execute
@@ -21,12 +20,12 @@ from .report.causes import decided
 from .report.changes import change_lines, save_sources, saved_sources
 from .report.explain import explain
 from .report.plan_json import document
-from .report.plan_text import listing, move_hint, nothing_run
+from .report.plan_text import listing, move_hint, nothing_run, waiting_moves
 from .report.reviews import review_json, review_lines, review_reports
 from .report.summary import Summary, left_out
 from .reuse.evidence import Compare
 from .reuse.relabel import relabel
-from .review_sheets import Prepared, prepare_sheets
+from .review_sheets import Prepared, move_evidence, prepare_sheets
 from .schedule import over_memory
 from .selection import ForceSelection, Selection
 from .slurm import calllog, site
@@ -71,6 +70,7 @@ class RunCommand:
     refresh: Callable[[], Dag] | None = None
     quiet: bool = False
     json: bool = False
+    moves_only: bool = False
 
 
 PlanningCommand = PlanCommand | ExplainCommand | RunCommand
@@ -94,8 +94,10 @@ def plan_or_run(
     if pending_screens and running:
         if slurm:
             raise DagError("screen verdicts during a run require --executor local")
-        if settings.move_files:
-            raise DagError("--move-files requires a plan with settled gate membership")
+        if isinstance(command, RunCommand) and command.moves_only:
+            raise DagError("`move` waits for screen verdicts: run the screens first, then move")
+        command = replace(command, planning=replace(settings, move_files=False))
+        settings = command.planning
     controller: Controller | None = None
     start: Start | None = None
     call_log_scope = contextlib.ExitStack()
@@ -161,17 +163,7 @@ def _prepare_plan(
             state.assume(handed)
     claimed_dag = everything if settings.no_upstream else None
     decisions = plan(dag, state, forced, compare, settings.move_files and forced is False, claimed_dag=claimed_dag)
-    movable = 0
-    if (
-        not settings.move_files
-        and forced is False
-        and any(
-            decision.status is Status.RUN and decision.cause.why is Why.OUTPUT_MISSING and decision.cause.paths
-            for decision in decisions
-        )
-    ):
-        moved = plan(dag, state, forced, compare, True, claimed_dag=claimed_dag)
-        movable = sum(decision.status is Status.PLACE for decision in moved)
+    movable = 0 if isinstance(command, RunCommand) else sum(d.status is Status.PLACE for d in decisions)
     if isinstance(command, RunCommand):
         run = command.options.run
         bypass = command.bypass_verdicts
@@ -233,6 +225,13 @@ def _run_plan(
     run = options.run
     slurm = controller is not None and command.planning.slurm
     removing = command.remove_leftovers
+    placing = tuple(decision for decision in decisions if decision.status is Status.PLACE)
+    if command.moves_only:
+        return _move(command, dag, everything, state, layout, decisions, placing)
+    if placing:
+        print(waiting_moves(len(placing)), file=sys.stderr)
+        runs.finish(run, runs.Ending.BLOCKED, {})
+        return 1
     if blocked and not command.partial:
         print(nothing_run(decisions), file=sys.stderr)
         runs.finish(run, runs.Ending.BLOCKED, {})
@@ -308,6 +307,50 @@ def _run_plan(
         return 128 + signal.SIGINT
     failed = _finish_run(command, dag, everything, selection, state, layout, decisions, results, controller)
     return 1 if failed or blocked else 0
+
+
+def _move(
+    command: RunCommand,
+    dag: Dag,
+    everything: Dag,
+    state: Store,
+    layout: Layout,
+    decisions: tuple[Decision, ...],
+    placing: tuple[Decision, ...],
+) -> int:
+    run = command.options.run
+    left = sum(decision.status in (Status.RUN, Status.MAYBE, Status.CHECK) for decision in decisions)
+    if placing:
+        try:
+            results = asyncio.run(
+                execute(dag, placing, state, command.options, run_text.printer(dag, command.quiet), decided)
+            )
+        except (asyncio.CancelledError, KeyboardInterrupt):
+            print("stopped; the moves made so far are recorded", file=sys.stderr)
+            runs.finish(run, runs.Ending.INTERRUPTED, {})
+            return 128 + signal.SIGINT
+        failed = [result for result in results if result.failure is not None]
+        stuck = {result.job.id for result in failed}
+        moves = [
+            (old, new)
+            for decision in placing
+            if decision.placement is not None and decision.job.id not in stuck
+            for old, new in decision.placement.moves
+        ]
+        prune_emptied(dag, (old for old, _ in moves))
+        sheets = {review.file for review in everything.reviews if review.file is not None and review.generated}
+        if moves:
+            print(run_text.moved_note(), file=sys.stderr)
+        renamed = move_evidence(sheets, {str(dag.path(old)): str(dag.path(new)) for old, new in moves})
+        if renamed:
+            print(run_text.evidence_note(renamed), file=sys.stderr)
+    else:
+        failed = []
+    if command.refresh is not None:
+        command.refresh()
+    print(run_text.move_summary(len(placing) - len(failed), len(failed), left))
+    runs.finish(run, runs.Ending.FINISHED, {"moved": len(placing) - len(failed), "failed": len(failed)})
+    return 1 if failed else 0
 
 
 def _finish_run(

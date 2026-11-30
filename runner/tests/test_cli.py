@@ -233,7 +233,7 @@ class CliTests(unittest.TestCase):
         report["commands"][0]["command"][-1] = [{"path": "new.txt"}]
         self.data["jobs"].append(job_entry(3, ["source.txt"], "final.txt", UPPER))
         self.data["jobs"][-1]["outputs"]["output"]["product"] = "other"
-        args = (self.write(), "--product", "final.txt", "--no-upstream", "--move-files")
+        args = (self.write(), "--product", "final.txt", "--no-upstream")
         code, out, err = call("plan", *args, "--json")
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out)["jobs"][0]["status"], "run")

@@ -91,11 +91,11 @@ class ChangedPathTests(unittest.TestCase):
 
     def test_a_rerun_at_a_new_path_reports_the_old_output(self):
         self.give_final("final.md")
-        code, _, err = call("plan", str(self.dag))
+        code, _, err = call("plan", str(self.dag), "--no-move")
         self.assertEqual(code, 0, err)
         self.assertIn("1 output (6 bytes) left over at paths the pipeline no longer writes", err)
         self.assertIn("`spit-bash clean` lists them then", err)
-        code, _, err = call("run", str(self.dag))
+        code, _, err = call("run", str(self.dag), "--no-move")
         self.assertEqual(code, 0, err)
         self.assertIn("left over at paths the pipeline no longer writes", err)
         self.assertTrue((self.root / "final.txt").exists())
@@ -105,7 +105,7 @@ class ChangedPathTests(unittest.TestCase):
 
     def test_remove_leftovers_deletes_the_old_output_and_keeps_the_record(self):
         self.give_final("final.md")
-        code, _, err = call("run", str(self.dag), "--remove-leftovers")
+        code, _, err = call("run", str(self.dag), "--remove-leftovers", "--no-move")
         self.assertEqual(code, 0, err)
         self.assertIn("left over at paths the pipeline no longer writes; removing those unchanged", err)
         self.assertFalse((self.root / "final.txt").exists())
@@ -116,18 +116,18 @@ class ChangedPathTests(unittest.TestCase):
 
     def test_an_output_that_will_be_moved_is_not_reported(self):
         self.give_final("final.md")
-        code, _, err = call("plan", str(self.dag), "--move-files")
+        code, _, err = call("plan", str(self.dag))
         self.assertEqual(code, 0, err)
         self.assertNotIn("left over", err)
 
     def test_a_move_removes_the_folders_it_empties(self):
         self.give_final("deep/er/final.txt")
-        code, _, err = call("run", str(self.dag), "--move-files")
+        code, _, err = call("move", str(self.dag))
         self.assertEqual(code, 0, err)
         self.give_final("final.txt")
-        code, out, err = call("run", str(self.dag), "--move-files")
+        code, out, err = call("move", str(self.dag))
         self.assertEqual(code, 0, err)
-        self.assertIn("1 moved", out)
+        self.assertIn("1 job moved", out)
         self.assertEqual((self.root / "final.txt").read_text(), "HELLO!")
         self.assertFalse((self.root / "deep").exists())
         self.assertTrue((self.root / "work").is_dir())

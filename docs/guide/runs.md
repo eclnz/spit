@@ -19,7 +19,7 @@ These commands use the DAG saved in [The DAG](plans.md). The runner also accepts
 - `may run`: the decision depends on whether an upstream output changes.
 - `current`: existing work can be reused.
 - `check`: only checks changed, so existing outputs can be checked again.
-- `place`: valid existing outputs can be moved with `--move-files`.
+- `place`: valid existing outputs at old paths can be moved with `spit-bash move`.
 - `blocked`: an external prerequisite is unavailable.
 
 Review summaries identify rejected or pending artifacts separately from failed jobs. `plan --json` supplies decisions in a machine-readable report, and `run --json` the outcome of each job.
@@ -81,7 +81,7 @@ Exit status `0` means executed work succeeded; review holds can still remain. St
 
 The record identifies work by its products and dimension values. Paths can change while work remains reusable:
 
-- `plan --move-files --verbose` previews valid output moves; `run --move-files` performs them without overwriting destinations. Anchored operations rerun when paths change.
+- `move` moves outputs whose path rules changed to their new paths, running no job; `run` starts nothing until they are moved, or makes them again with `--no-move`. Moves never overwrite a destination. Anchored operations rerun when paths change.
 - `adopt` records existing inputs and outputs without executing the command. Use it only for results known to match the work in the DAG.
 - `accept-tools` accepts a tool-identity change for otherwise matching recorded work. Use it only when that change should preserve existing results.
 
