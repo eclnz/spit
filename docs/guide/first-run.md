@@ -70,14 +70,15 @@ root: "."
 
 ```sh
 spit check lines.spit
-spit dag lines.spitin -o lines.spitdag
-spit-bash plan lines.spitdag
-spit-bash run lines.spitdag -j 3
+spit-bash plan lines.spitin
+spit-bash run lines.spitin -j 3
 cat output/merged/group=alpha.txt
 cat output/merged/group=beta.txt
 ```
 
-The DAG has three sort jobs and two merge jobs. The alpha output has `apple`, `banana` and `pear` on separate lines; beta has `yak` and `zebra`. Run again to reuse the outputs, or edit an input and run `spit-bash plan` again to see which jobs need to run.
+The DAG has three sort jobs and two merge jobs. The alpha output has `apple`, `banana` and `pear` on separate lines; beta has `yak` and `zebra`. Run again to reuse the outputs, or edit or add an input and run `spit-bash plan` again to see which jobs need to run. Given the recipe, `spit-bash` runs `spit dag` itself each time, so it sees the inputs as they are now.
+
+To keep the DAG, or hand it to another machine, save it with `spit dag lines.spitin -o lines.spitdag` and give `spit-bash` the `.spitdag`. A saved DAG keeps the inputs `spit dag` found: make it again when inputs arrive.
 
 ## How the files fit
 

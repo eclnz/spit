@@ -87,9 +87,8 @@ spit dag pipeline.spit --root data --output-root results -o pipeline.spitdag
 
 ```sh
 spit check pipeline.spit
-spit dag dataset.spitin -o dataset.spitdag
-spit-bash plan dataset.spitdag
-spit-bash run dataset.spitdag
+spit-bash plan dataset.spitin
+spit-bash run dataset.spitin
 ```
 
-`spit-bash plan` reads the saved plan and says which jobs will run, which are current and which are blocked, in words rather than JSON. `spit-bash run dataset.spitin` runs `spit dag` itself and then the plan, so a saved file is optional.
+Given a recipe, `spit-bash` runs `spit dag` itself, then says which jobs will run, which are current and which are blocked, in words rather than JSON, or runs them. It sees the dataset's inputs as they are each time. A DAG saved with `spit dag dataset.spitin -o dataset.spitdag` keeps the inputs found when it was made, so a file added later is not in it: save one to run the same jobs on another machine or cluster, or to review the jobs before running them, and make it again when inputs arrive.
